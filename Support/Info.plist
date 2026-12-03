@@ -19,6 +19,11 @@
 	<key>NSHighResolutionCapable</key><true/>
 	<key>NSSupportsAutomaticTermination</key><false/>
 	<key>NSHumanReadableCopyright</key><string>Ultima. Local-first, no tracking.</string>
+	<key>SUFeedURL</key><string>https://github.com/shauryasiddham/Ultima/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key><string>8dkbvv6Qyu+nLvDSHzeRZd0LeYN7DFQnz3ofpcRkEBw=</string>
+	<key>SUEnableAutomaticChecks</key><true/>
+	<key>SUScheduledCheckInterval</key><integer>14400</integer>
+	<key>SUAutomaticallyUpdate</key><false/>
 	<key>NSAppleEventsUsageDescription</key><string>Ultima uses this to run the commands you choose, like toggling dark mode or emptying the Trash.</string>
 	<key>NSContactsUsageDescription</key><string>Ultima searches your contacts when you type a name.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key><string>Ultima shows your next event in the Dynamic Island.</string>

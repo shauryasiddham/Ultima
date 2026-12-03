@@ -6,8 +6,8 @@ only ever ask them to copy-paste a command or click something specific.
 
 ## Status
 - [x] M1 Project setup + design system
-- [~] M2 Command bar core (written; first compile/run on the Mac pending)
-- [ ] M3 Auto-update pipeline (Sparkle + GitHub Releases + appcast, `release.sh`)
+- [x] M2 Command bar core
+- [x] M3 Auto-update pipeline (Sparkle 2.10 + GitHub Releases + appcast, `scripts/release.sh`)
 - [ ] M4 Command bar complete (clipboard, snippets, windows, processes/ports, contacts, bookmarks, dictionary, custom commands)
 - [ ] M5 Dynamic Island
 - [ ] M6 Auto-quit
@@ -17,11 +17,33 @@ only ever ask them to copy-paste a command or click something specific.
 
 ## Build & test
 The cloud session is Linux and cannot build macOS apps. Builds run on the user's Mac
-(attached via Remote Control). On the Mac:
+("jarvis-m5-pro", attached via Remote Control; project at ~/Developer/Ultima). On the Mac:
 - `scripts/test.sh` runs unit tests (`swift test`).
 - `scripts/build.sh` builds `build/Ultima.app` (SwiftPM + assemble + codesign).
 - `scripts/run.sh` builds, installs to /Applications and relaunches. `scripts/run.sh --show-command-bar` opens the panel on launch (for screenshots).
-- `scripts/setup-signing.sh` runs once and creates the self-signed "Ultima Local Signing" cert.
+- `scripts/setup-signing.sh` ran once (by the user; the Mac blocks remote keychain access) and created
+  the self-signed "Ultima Local Signing" cert. Designated requirement = identifier + cert leaf hash, stable.
+- Dev launch flags (Sources/Ultima/DevHooks.swift): `--show-command-bar --query "x" --move N --show-settings
+  --show-onboarding --snapshot DIR`. Snapshots render Ultima's own windows to PNG (no Screen Recording needed;
+  vibrancy doesn't render in them). The remote session cannot run `screencapture`.
+
+### Working across the two copies
+The cloud checkout is the primary copy and the only one that pushes to GitHub. In practice, edit and
+build on the Mac copy, then mirror the same edits into the cloud copy and confirm both are identical with
+`git ls-files -co --exclude-standard | sort | xargs shasum | shasum` on each side before committing here.
+The Mac copy's local git (branch `work`) only records sync points; never push from it.
+The Mac refuses remote access to `security`, ~/.ssh and saved logins: ask the user to run such steps.
+
+## Releasing (auto-update)
+`scripts/release.sh [patch|minor|major|X.Y.Z] "notes"` on the Mac: build → codesign → zip → EdDSA-sign
+(`sign_update --ed-key-file`) → write dist/appcast.xml → `gh release create vX --target <branch>` with the zip
+and appcast as assets. Push the branch from the cloud copy first so the tag points at matching code.
+- Feed: https://github.com/shauryasiddham/Ultima/releases/latest/download/appcast.xml (always the newest release).
+- Update key: ~/Developer/Ultima-signing/sparkle_private_key (base64 Ed25519 seed, made by
+  scripts/make-update-key.sh). Public key is SUPublicEDKey in Support/Info.plist. Losing the private key
+  means installed copies can't accept new updates. Never commit it.
+- CFBundleVersion is a UTC timestamp (yyyymmddHHMM), so it always increases.
+- Checks: at launch (+5 s) and every 4 h. Install is one click in Sparkle's window.
 
 No .xcodeproj: Package.swift is the project. Don't add SwiftPM *resources* to targets
 (Bundle.module looks in the wrong place inside a hand-assembled .app); embed assets via build.sh.

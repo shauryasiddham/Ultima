@@ -3,22 +3,26 @@ import UltimaCore
 import SystemKit
 import CommandBar
 import DesignSystem
+import Updates
 
 /// One window, a few panes. Panes appear here only once their feature ships.
 struct SettingsView: View {
     enum Pane: String, CaseIterable, Identifiable {
         case general = "General"
         case commandBar = "Command Bar"
+        case updates = "Updates"
         var id: String { rawValue }
         var symbol: String {
             switch self {
             case .general: return "gearshape"
             case .commandBar: return "command"
+            case .updates: return "arrow.triangle.2.circlepath"
             }
         }
     }
 
     let engine: SearchEngine
+    let updates: UpdateController
     let applyHotKey: () -> Bool
     @State private var pane: Pane? = .general
 
@@ -33,6 +37,7 @@ struct SettingsView: View {
                 switch pane ?? .general {
                 case .general: GeneralPane(applyHotKey: applyHotKey)
                 case .commandBar: CommandBarPane(engine: engine)
+                case .updates: UpdatesPane(updates: updates)
                 }
             }
             .formStyle(.grouped)
@@ -133,5 +138,35 @@ struct CommandBarPane: View {
 
     private func reload() {
         aliases = engine.usage.data.aliases.map { ($0.key, $0.value) }.sorted { $0.alias < $1.alias }
+    }
+}
+
+struct UpdatesPane: View {
+    @ObservedObject var updates: UpdateController
+
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent("Installed version", value: updates.currentVersion)
+                Toggle("Check for updates automatically", isOn: Binding(
+                    get: { updates.automaticallyChecks },
+                    set: { updates.automaticallyChecks = $0 }
+                ))
+                HStack {
+                    if let last = updates.lastCheck {
+                        Text("Last checked \(last.formatted(.relative(presentation: .named)))")
+                            .font(Typography.caption)
+                            .foregroundStyle(Palette.textSecondary)
+                    }
+                    Spacer()
+                    Button("Check Now") { updates.checkForUpdates() }
+                        .disabled(!updates.canCheck)
+                }
+            } footer: {
+                Text("Ultima checks GitHub when it starts and every few hours. Updates are verified with Ultima's signature before they install.")
+                    .font(Typography.caption)
+                    .foregroundStyle(Palette.textTertiary)
+            }
+        }
     }
 }

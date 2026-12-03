@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 
 CONFIG="${1:-release}"
 VERSION="$(cat VERSION)"
-BUILD_NUMBER="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
+BUILD_NUMBER="${ULTIMA_BUILD_NUMBER:-$(date -u +%Y%m%d%H%M)}"  # always increases, which Sparkle needs
 APP="build/Ultima.app"
 IDENTITY="${ULTIMA_SIGN_IDENTITY:-Ultima Local Signing}"
 

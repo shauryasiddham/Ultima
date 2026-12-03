@@ -4,10 +4,12 @@ import UltimaCore
 import SystemKit
 import CommandBar
 import DesignSystem
+import Updates
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let preferences = Preferences.shared
     let usage = UsageStore(fileURL: AppPaths.file("usage.json"))
+    let updates = UpdateController()
     private(set) var commandBar: CommandBarController!
     private let hotKey = HotKey(id: 1)
     private var statusItem: NSStatusItem!
@@ -49,6 +51,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let settings = NSMenuItem(title: "Settings…", action: #selector(openSettingsFromMenu), keyEquivalent: ",")
         settings.target = self
         menu.addItem(settings)
+        let update = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
+        update.target = self
+        menu.addItem(update)
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit Ultima", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         statusItem.menu = menu
@@ -56,12 +61,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func openCommandBar() { commandBar.show() }
     @objc private func openSettingsFromMenu() { showSettings() }
+    @objc private func checkForUpdates() { updates.checkForUpdates() }
 
     // MARK: - Windows
 
     func showSettings() {
         if settingsWindow == nil {
-            let view = SettingsView(engine: commandBar.engine, applyHotKey: { [weak self] in self?.applyHotKey() ?? false })
+            let view = SettingsView(engine: commandBar.engine, updates: updates, applyHotKey: { [weak self] in self?.applyHotKey() ?? false })
             settingsWindow = Self.makeWindow(title: "Ultima Settings", size: NSSize(width: 700, height: 480), content: view)
         }
         present(settingsWindow!)

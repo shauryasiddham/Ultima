@@ -9,6 +9,10 @@ let package = Package(
     products: [
         .executable(name: "Ultima", targets: ["Ultima"])
     ],
+    dependencies: [
+        // Auto-updates. EdDSA-signed releases from GitHub.
+        .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.6.0"),
+    ],
     targets: [
         // Pure logic, no UI. Everything here is unit-tested.
         .target(name: "UltimaCore", path: "Sources/UltimaCore"),
@@ -18,10 +22,12 @@ let package = Package(
         .target(name: "SystemKit", dependencies: ["UltimaCore"], path: "Sources/SystemKit"),
         // Feature: the command bar.
         .target(name: "CommandBar", dependencies: ["UltimaCore", "DesignSystem", "SystemKit"], path: "Sources/CommandBar"),
+        // Feature: auto-updates (Sparkle).
+        .target(name: "Updates", dependencies: [.product(name: "Sparkle", package: "Sparkle")], path: "Sources/Updates"),
         // The app shell: menu bar item, settings, onboarding, wiring.
         .executableTarget(
             name: "Ultima",
-            dependencies: ["UltimaCore", "DesignSystem", "SystemKit", "CommandBar"],
+            dependencies: ["UltimaCore", "DesignSystem", "SystemKit", "CommandBar", "Updates"],
             path: "Sources/Ultima"
         ),
         .testTarget(name: "UltimaCoreTests", dependencies: ["UltimaCore"], path: "Tests/UltimaCoreTests"),
