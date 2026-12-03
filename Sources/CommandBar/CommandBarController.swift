@@ -49,7 +49,8 @@ public final class CommandBarController: NSObject {
         self.openSettings = services.openSettings
         var settingsHook: () -> Void = {}
         let wrapped = CommandBarServices(usage: services.usage, clipboard: services.clipboard, snippets: services.snippets,
-                                         commands: services.commands, openSettings: { settingsHook() })
+                                         commands: services.commands, ai: services.ai, island: services.island,
+                                         openSettings: { settingsHook() })
         engine = SearchEngine(services: wrapped)
         super.init()
         settingsHook = { [weak self] in self?.hide(); self?.openSettings() }
@@ -84,6 +85,7 @@ public final class CommandBarController: NSObject {
     public func hide() {
         guard presenter.isVisible else { return }
         removeKeyMonitor()
+        engine.didHide()
         withAnimation(Motion.adaptive(Motion.fade)) { presenter.isVisible = false }
         let work = DispatchWorkItem { [weak self] in
             guard let self, !self.presenter.isVisible else { return }
@@ -133,7 +135,8 @@ public final class CommandBarController: NSObject {
 
         switch event.keyCode {
         case 53: // Escape
-            if engine.confirming != nil { engine.cancelConfirmation() }
+            if engine.aiActive { engine.leaveAI(cancel: true) }
+            else if engine.confirming != nil { engine.cancelConfirmation() }
             else if !engine.query.isEmpty { engine.query = "" } else { hide() }
             return true
         case 125: // Down
@@ -143,9 +146,12 @@ public final class CommandBarController: NSObject {
         case 36, 76: // Return / Enter
             let trigger: SearchItem.Action.Trigger =
                 flags.contains(.command) ? .command : flags.contains(.option) ? .option : flags.contains(.shift) ? .shift : .primary
-            if engine.perform(trigger) { hide() } else { Haptics.tick() }
+            if engine.aiActive {
+                if engine.performAI(trigger) { hide() } else { Haptics.tick() }
+            } else if engine.perform(trigger) { hide() } else { Haptics.tick() }
             return true
-        case 48: // Tab is reserved for "Ask AI" (coming in a later milestone)
+        case 48: // Tab: ask AI about what's typed
+            engine.askAI()
             return true
         default:
             break

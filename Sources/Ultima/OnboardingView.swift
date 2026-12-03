@@ -2,14 +2,14 @@ import SwiftUI
 import SystemKit
 import DesignSystem
 
-/// First run: three calm steps. Permissions are NOT requested here; each one is asked for
+/// First run: four calm steps. Permissions are NOT requested here; each one is asked for
 /// the first time a feature actually needs it, with a plain explanation.
 struct OnboardingView: View {
     let applyHotKey: () -> Bool
     let finish: () -> Void
 
     @ObservedObject private var prefs = Preferences.shared
-    @State private var step = 0
+    @State private var step = DevHooks.value("--onboarding-step").flatMap(Int.init) ?? 0
 
     var body: some View {
         ZStack {
@@ -19,6 +19,7 @@ struct OnboardingView: View {
                     switch step {
                     case 0: welcome
                     case 1: shortcut
+                    case 2: features
                     default: privacy
                     }
                 }
@@ -28,7 +29,7 @@ struct OnboardingView: View {
 
                 HStack {
                     HStack(spacing: 6) {
-                        ForEach(0..<3) { i in
+                        ForEach(0..<4) { i in
                             Capsule()
                                 .fill(i == step ? Palette.accent : Palette.hairline)
                                 .frame(width: i == step ? 18 : 6, height: 6)
@@ -38,8 +39,8 @@ struct OnboardingView: View {
                     if step > 0 {
                         Button("Back") { go(step - 1) }.buttonStyle(QuietButtonStyle())
                     }
-                    Button(step == 2 ? "Start Using Ultima" : "Continue") {
-                        step == 2 ? finish() : go(step + 1)
+                    Button(step == 3 ? "Start Using Ultima" : "Continue") {
+                        step == 3 ? finish() : go(step + 1)
                     }
                     .buttonStyle(PrimaryButtonStyle())
                     .keyboardShortcut(.defaultAction)
@@ -95,6 +96,23 @@ struct OnboardingView: View {
         .padding(Space.xxl)
     }
 
+    private var features: some View {
+        VStack(spacing: Space.l) {
+            Text("More than a search bar")
+                .font(Typography.title)
+            VStack(alignment: .leading, spacing: Space.m) {
+                tip("capsule.tophalf.filled", "Hover over the notch: music, timers (“timer 5m”), downloads and more")
+                tip("sparkles", "Type a question and press Tab to ask AI, on this Mac by default")
+                tip("moon.zzz", "Apps you leave idle can quit themselves, politely")
+                tip("fan", "Temperatures and fan speed live in the menu bar")
+            }
+            Text("Each one can be tuned or turned off in Settings.")
+                .font(Typography.caption)
+                .foregroundStyle(Palette.textTertiary)
+        }
+        .padding(Space.xxl)
+    }
+
     private var privacy: some View {
         VStack(spacing: Space.l) {
             Image(systemName: "lock.shield")
@@ -102,7 +120,7 @@ struct OnboardingView: View {
                 .foregroundStyle(Palette.accent)
             Text("Private by design")
                 .font(Typography.title)
-            Text("Everything Ultima learns stays on this Mac. When a feature needs a permission, like Accessibility for the window switcher, Ultima will ask at that moment and explain why. Never before.")
+            Text("Everything Ultima learns stays on this Mac. Nothing is sent to an AI until you ask. When a feature needs a permission, like Accessibility for the window switcher, Ultima asks at that moment. Next, macOS may ask about your Downloads folder, so the island can show download progress.")
                 .multilineTextAlignment(.center)
                 .foregroundStyle(Palette.textSecondary)
                 .frame(maxWidth: 400)

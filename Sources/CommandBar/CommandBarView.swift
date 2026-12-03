@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 import DesignSystem
 import SystemKit
+import AI
 
 struct CommandBarView: View {
     @ObservedObject var engine: SearchEngine
@@ -29,7 +30,11 @@ struct CommandBarView: View {
     var body: some View {
         VStack(spacing: 0) {
             searchBar
-            if !engine.items.isEmpty {
+            if engine.aiActive {
+                Rectangle().fill(Palette.hairline).frame(height: 1)
+                AIAnswerView(ai: engine.services.ai)
+                aiFooter
+            } else if !engine.items.isEmpty {
                 Rectangle().fill(Palette.hairline).frame(height: 1)
                 results
                 footer
@@ -121,14 +126,22 @@ struct CommandBarView: View {
 
     // MARK: Footer
 
+    private var aiFooter: some View {
+        AIFooter(ai: engine.services.ai, actions: engine.aiActions)
+    }
+
     private var footer: some View {
         HStack(spacing: Space.l) {
-            HStack(spacing: Space.xs + 1) {
-                Image(systemName: "sparkle.magnifyingglass")
-                Text("Ultima")
+            if engine.query.trimmingCharacters(in: .whitespaces).isEmpty || engine.selectedItem?.id == "ai:ask" {
+                HStack(spacing: Space.xs + 1) {
+                    Image(systemName: "sparkle.magnifyingglass")
+                    Text("Ultima")
+                }
+                .font(Typography.caption)
+                .foregroundStyle(Palette.textTertiary)
+            } else {
+                ShortcutHint("Ask AI", keys: ["⇥"])
             }
-            .font(Typography.caption)
-            .foregroundStyle(Palette.textTertiary)
             Spacer()
             if let item = engine.selectedItem {
                 ForEach(Array(item.actions.prefix(3).enumerated()), id: \.offset) { _, action in
@@ -228,5 +241,78 @@ struct ResultRow: View {
         }
         flush()
         return text.font(Typography.rowTitle)
+    }
+}
+
+/// The answer to Tab / an AI command, streamed in place of the results.
+struct AIAnswerView: View {
+    @ObservedObject var ai: AIService
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s) {
+            HStack(spacing: Space.s) {
+                SymbolTile("sparkles", tint: .purple, size: 22)
+                Text(ai.task?.title ?? "Answer")
+                    .font(Typography.rowTitle)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer()
+                if ai.isBusy { ProgressView().controlSize(.small) }
+            }
+            ScrollViewReader { proxy in
+                ScrollView(.vertical) {
+                    Text(attributed)
+                        .font(.system(size: 14))
+                        .foregroundStyle(isError ? Palette.warning : Palette.textPrimary)
+                        .lineSpacing(3)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .id("end")
+                }
+                .frame(minHeight: 60, maxHeight: 320)
+                .fixedSize(horizontal: false, vertical: true)
+                .onChange(of: ai.text) { proxy.scrollTo("end", anchor: .bottom) }
+            }
+        }
+        .padding(.horizontal, Space.l)
+        .padding(.vertical, Space.m)
+    }
+
+    private var isError: Bool {
+        if case .failed = ai.phase { return true }
+        return false
+    }
+
+    private var attributed: AttributedString {
+        switch ai.phase {
+        case .failed(let message): return AttributedString(message)
+        case .thinking: return AttributedString("Thinking…")
+        default:
+            return (try? AttributedString(markdown: ai.text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+                ?? AttributedString(ai.text)
+        }
+    }
+}
+
+struct AIFooter: View {
+    @ObservedObject var ai: AIService
+    let actions: [SearchItem.Action]
+
+    var body: some View {
+        HStack(spacing: Space.l) {
+            Text(ai.usedProvider.map { "\($0.shortName)" + ($0 == .apple ? " · on this Mac" : "") } ?? "")
+                .font(Typography.caption)
+                .foregroundStyle(Palette.textTertiary)
+            Spacer()
+            if ai.phase == .done {
+                ForEach(Array(actions.enumerated()), id: \.offset) { _, a in ShortcutHint(a.title, keys: a.keys) }
+            } else if ai.isBusy {
+                ShortcutHint(actions[2].title, keys: actions[2].keys)
+            }
+            ShortcutHint("Back", keys: ["esc"])
+        }
+        .padding(.horizontal, Space.l)
+        .frame(height: 36)
+        .overlay(alignment: .top) { Rectangle().fill(Palette.hairline).frame(height: 1) }
     }
 }

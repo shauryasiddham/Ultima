@@ -22,14 +22,31 @@ let package = Package(
         .target(name: "SystemKit", dependencies: ["UltimaCore"], path: "Sources/SystemKit"),
         // Feature: clipboard history (local only).
         .target(name: "Clipboard", dependencies: ["UltimaCore"], path: "Sources/Clipboard"),
+        // Feature: AI answers (Apple's on-device model, or the Gemini / Claude command-line tools). No API keys.
+        .target(
+            name: "AI", dependencies: ["UltimaCore"], path: "Sources/AI",
+            // Apple's model needs macOS 26; weak-linking lets Ultima still run on macOS 14 and 15 without it.
+            linkerSettings: [.unsafeFlags(["-Xlinker", "-weak_framework", "-Xlinker", "FoundationModels"])]
+        ),
         // Feature: the command bar.
-        .target(name: "CommandBar", dependencies: ["UltimaCore", "DesignSystem", "SystemKit", "Clipboard"], path: "Sources/CommandBar"),
+        .target(name: "CommandBar", dependencies: ["UltimaCore", "DesignSystem", "SystemKit", "Clipboard", "AI"], path: "Sources/CommandBar"),
+        // Feature: the Dynamic Island.
+        .target(name: "Island", dependencies: ["UltimaCore", "DesignSystem", "AI"], path: "Sources/Island"),
+        // Feature: quit apps you've stopped using.
+        .target(name: "AutoQuit", dependencies: ["UltimaCore"], path: "Sources/AutoQuit"),
+        // Fan and temperature sensors (read-only for the app; shared with the fan helper).
+        .target(name: "Sensors", path: "Sources/Sensors"),
+        // Feature: fan monitor and profiles.
+        .target(name: "Fans", dependencies: ["UltimaCore", "Sensors"], path: "Sources/Fans"),
+        // Optional root helper that changes fan speed within Apple's limits (installed once with sudo).
+        .executableTarget(name: "UltimaFanHelper", dependencies: ["Sensors"], path: "Sources/UltimaFanHelper"),
         // Feature: auto-updates (Sparkle).
         .target(name: "Updates", dependencies: [.product(name: "Sparkle", package: "Sparkle")], path: "Sources/Updates"),
         // The app shell: menu bar item, settings, onboarding, wiring.
         .executableTarget(
             name: "Ultima",
-            dependencies: ["UltimaCore", "DesignSystem", "SystemKit", "Clipboard", "CommandBar", "Updates"],
+            dependencies: ["UltimaCore", "DesignSystem", "SystemKit", "Clipboard", "AI", "CommandBar", "Island",
+                           "AutoQuit", "Fans", "Updates"],
             path: "Sources/Ultima"
         ),
         .testTarget(name: "UltimaCoreTests", dependencies: ["UltimaCore"], path: "Tests/UltimaCoreTests"),

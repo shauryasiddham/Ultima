@@ -1,0 +1,486 @@
+import AppKit
+import Combine
+import EventKit
+import SwiftUI
+import UltimaCore
+import DesignSystem
+import AI
+
+/// Everything the island can show. Sources push into it; the view decides what wins the space.
+public final class IslandModel: ObservableObject {
+    public struct NowPlaying: Equatable {
+        public enum Player: String { case music = "Music", spotify = "Spotify" }
+        public var player: Player
+        public var title: String
+        public var artist: String
+        public var isPlaying: Bool
+        public var artwork: NSImage?
+
+        public init(player: Player, title: String, artist: String, isPlaying: Bool, artwork: NSImage?) {
+            self.player = player
+            self.title = title
+            self.artist = artist
+            self.isPlaying = isPlaying
+            self.artwork = artwork
+        }
+    }
+
+    public struct IslandTimer: Identifiable, Equatable {
+        public let id = UUID()
+        public let label: String
+        public let total: TimeInterval
+        public let ends: Date
+    }
+
+    public struct Activity: Identifiable, Equatable {
+        public let id: UUID
+        public var title: String
+        public var detail: String?
+        public var progress: Double?     // 0…1, nil = indeterminate
+        public var symbol: String
+    }
+
+    public struct Toast: Identifiable {
+        public let id = UUID()
+        public var symbol: String
+        public var tint: Color
+        public var title: String
+        public var subtitle: String?
+        public var actionTitle: String?
+        public var action: (() -> Void)?
+    }
+
+    public struct Event: Equatable {
+        public var title: String
+        public var start: Date
+        public var end: Date
+        public var color: NSColor?
+        public var location: String?
+    }
+
+    @Published public var nowPlaying: NowPlaying?
+    @Published public internal(set) var timers: [IslandTimer] = []
+    @Published public internal(set) var activities: [Activity] = []
+    @Published public internal(set) var toast: Toast?
+    @Published public internal(set) var nextEvent: Event?
+    @Published public internal(set) var answer: AIService?
+    @Published public internal(set) var now = Date()
+    @Published public var expanded = false
+
+    private var ticker: Timer?
+    private var toastWork: DispatchWorkItem?
+    private var answerSink: AnyCancellable?
+
+    public init() {}
+
+    // MARK: Timers
+
+    public func startTimer(seconds: TimeInterval, label: String) {
+        let t = IslandTimer(label: label.isEmpty ? "Timer" : label, total: seconds, ends: Date().addingTimeInterval(seconds))
+        withAnimation(Motion.island) { timers.append(t) }
+        startTicker()
+        showToast(symbol: "timer", tint: .orange, title: "\(t.label) started", subtitle: DurationText.words(seconds))
+    }
+
+    public func cancelTimer(_ id: UUID) {
+        withAnimation(Motion.island) { timers.removeAll { $0.id == id } }
+    }
+
+    private func startTicker() {
+        guard ticker == nil else { return }
+        let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
+        t.tolerance = 0.05
+        RunLoop.main.add(t, forMode: .common)
+        ticker = t
+    }
+
+    private func tick() {
+        now = Date()
+        let finished = timers.filter { $0.ends <= now }
+        if !finished.isEmpty {
+            withAnimation(Motion.island) { timers.removeAll { $0.ends <= now } }
+            for t in finished {
+                NSSound(named: "Glass")?.play()
+                Haptics.confirm()
+                showToast(symbol: "bell.fill", tint: .orange, title: "\(t.label) is done", subtitle: DurationText.words(t.total), duration: 8)
+            }
+        }
+        if timers.isEmpty && !needsClock { ticker?.invalidate(); ticker = nil }
+    }
+
+    /// The clock keeps ticking while the island is open (it shows the time) or a meeting is close.
+    private var needsClock: Bool {
+        expanded || (nextEvent.map { $0.start.timeIntervalSinceNow < 900 } ?? false)
+    }
+
+    func expandedChanged() {
+        if expanded { now = Date(); startTicker() }
+    }
+
+    // MARK: Toasts
+
+    public func showToast(symbol: String, tint: Color = Palette.accent, title: String, subtitle: String? = nil,
+                          actionTitle: String? = nil, duration: TimeInterval = 4, action: (() -> Void)? = nil) {
+        toastWork?.cancel()
+        withAnimation(Motion.island) {
+            toast = Toast(symbol: symbol, tint: tint, title: title, subtitle: subtitle, actionTitle: actionTitle, action: action)
+        }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            if self.expanded { self.showToastLater(duration) } else { withAnimation(Motion.island) { self.toast = nil } }
+        }
+        toastWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration + (action != nil ? 4 : 0), execute: work)
+    }
+
+    private func showToastLater(_ duration: TimeInterval) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            guard let self, !self.expanded else { self?.showToastLater(duration); return }
+            withAnimation(Motion.island) { self.toast = nil }
+        }
+    }
+
+    public func dismissToast() {
+        withAnimation(Motion.island) { toast = nil }
+    }
+
+    // MARK: Activities
+
+    public func beginActivity(_ title: String, symbol: String = "gearshape.2.fill", detail: String? = nil) -> UUID {
+        let id = UUID()
+        withAnimation(Motion.island) { activities.append(Activity(id: id, title: title, detail: detail, progress: nil, symbol: symbol)) }
+        return id
+    }
+
+    public func updateActivity(_ id: UUID, detail: String?, progress: Double?) {
+        guard let i = activities.firstIndex(where: { $0.id == id }) else { return }
+        activities[i].detail = detail
+        activities[i].progress = progress
+    }
+
+    public func endActivity(_ id: UUID) {
+        withAnimation(Motion.island) { activities.removeAll { $0.id == id } }
+    }
+
+    // MARK: AI answers
+
+    /// Hands an answer over from the command bar. It stays until dismissed.
+    public func showAnswer(_ service: AIService) {
+        answerSink = service.objectWillChange.sink { [weak self] _ in
+            DispatchQueue.main.async { self?.objectWillChange.send() }
+        }
+        withAnimation(Motion.island) { answer = service }
+    }
+
+    public func dismissAnswer() {
+        answerSink = nil
+        withAnimation(Motion.island) { answer = nil }
+    }
+
+    // MARK: What wins the compact space
+
+    public enum Compact: Equatable {
+        case none, answer, timer, music, activity, event
+    }
+
+    public var compact: Compact {
+        if let a = answer, a.isBusy || a.phase == .done { return .answer }
+        if !timers.isEmpty { return .timer }
+        if let p = nowPlaying, p.isPlaying { return .music }
+        if !activities.isEmpty { return .activity }
+        if let e = nextEvent, e.start.timeIntervalSince(now) < 15 * 60, e.end > now { return .event }
+        return .none
+    }
+
+    public var hasAnything: Bool {
+        answer != nil || !timers.isEmpty || nowPlaying != nil || !activities.isEmpty || nextEvent != nil || toast != nil
+    }
+}
+
+// MARK: - Now playing (Music and Spotify)
+
+/// Listens to the notifications Music and Spotify broadcast on every change, so there's no polling.
+/// Artwork and controls use AppleScript, which macOS asks you to allow the first time.
+final class NowPlayingSource {
+    private weak var model: IslandModel?
+    private var observers: [NSObjectProtocol] = []
+    private var lastArtworkKey = ""
+    private let queue = DispatchQueue(label: "ultima.nowplaying", qos: .utility)
+
+    init(model: IslandModel) {
+        self.model = model
+    }
+
+    func start() {
+        let dnc = DistributedNotificationCenter.default()
+        observers.append(dnc.addObserver(forName: Notification.Name("com.apple.Music.playerInfo"), object: nil, queue: .main) { [weak self] n in
+            self?.handle(n.userInfo, player: .music)
+        })
+        observers.append(dnc.addObserver(forName: Notification.Name("com.spotify.client.PlaybackStateChanged"), object: nil, queue: .main) { [weak self] n in
+            self?.handle(n.userInfo, player: .spotify)
+        })
+        // If something is already playing and you've allowed Ultima before, pick it up without asking.
+        for player in [IslandModel.NowPlaying.Player.spotify, .music] where Self.isRunning(player) && Self.canAutomate(player, ask: false) {
+            queue.async { [weak self] in
+                guard let info = Self.currentInfo(player) else { return }
+                DispatchQueue.main.async { self?.handle(info, player: player) }
+            }
+        }
+    }
+
+    static func bundleID(_ p: IslandModel.NowPlaying.Player) -> String {
+        p == .music ? "com.apple.Music" : "com.spotify.client"
+    }
+
+    static func isRunning(_ p: IslandModel.NowPlaying.Player) -> Bool {
+        !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID(p)).isEmpty
+    }
+
+    /// Whether Ultima may send Apple Events to the player; with ask = false this never shows a prompt.
+    static func canAutomate(_ p: IslandModel.NowPlaying.Player, ask: Bool) -> Bool {
+        let target = NSAppleEventDescriptor(bundleIdentifier: bundleID(p))
+        guard let desc = target.aeDesc else { return false }
+        return AEDeterminePermissionToAutomateTarget(desc, typeWildCard, typeWildCard, ask) == noErr
+    }
+
+    private static func currentInfo(_ p: IslandModel.NowPlaying.Player) -> [AnyHashable: Any]? {
+        let app = p.rawValue
+        let script = """
+        tell application "\(app)"
+            if player state is stopped then return "stopped"
+            set s to (player state as text)
+            return s & "\\n" & (name of current track) & "\\n" & (artist of current track)
+        end tell
+        """
+        var error: NSDictionary?
+        guard let out = NSAppleScript(source: script)?.executeAndReturnError(&error).stringValue else { return nil }
+        let parts = out.components(separatedBy: "\n")
+        guard parts.count >= 3 else { return ["Player State": "Stopped"] }
+        return ["Player State": parts[0].capitalized, "Name": parts[1], "Artist": parts[2]]
+    }
+
+    private func handle(_ info: [AnyHashable: Any]?, player: IslandModel.NowPlaying.Player) {
+        guard let model else { return }
+        let state = (info?["Player State"] as? String ?? "Stopped").lowercased()
+        let name = info?["Name"] as? String ?? ""
+        let artist = info?["Artist"] as? String ?? ""
+        if state == "stopped" || name.isEmpty {
+            if model.nowPlaying?.player == player { withAnimation(Motion.island) { model.nowPlaying = nil } }
+            return
+        }
+        // Don't let a paused player replace one that's playing.
+        if let current = model.nowPlaying, current.player != player, current.isPlaying, state != "playing" { return }
+        let key = player.rawValue + name + artist
+        let artwork = key == lastArtworkKey ? model.nowPlaying?.artwork : nil
+        withAnimation(Motion.island) {
+            model.nowPlaying = IslandModel.NowPlaying(player: player, title: name, artist: artist,
+                                                      isPlaying: state == "playing", artwork: artwork)
+        }
+        if key != lastArtworkKey {
+            lastArtworkKey = key
+            loadArtwork(player: player, key: key)
+        }
+    }
+
+    private func loadArtwork(player: IslandModel.NowPlaying.Player, key: String) {
+        queue.async { [weak self] in
+            var image: NSImage?
+            if player == .music {
+                var error: NSDictionary?
+                let desc = NSAppleScript(source: "tell application \"Music\" to get data of artwork 1 of current track")?.executeAndReturnError(&error)
+                if let data = desc?.data, !data.isEmpty { image = NSImage(data: data) }
+            } else {
+                var error: NSDictionary?
+                let url = NSAppleScript(source: "tell application \"Spotify\" to get artwork url of current track")?
+                    .executeAndReturnError(&error).stringValue
+                // Spotify only provides artwork as an image link on its own servers.
+                if let url, let u = URL(string: url), u.scheme == "https", let data = try? Data(contentsOf: u) {
+                    image = NSImage(data: data)
+                }
+            }
+            guard let image else { return }
+            DispatchQueue.main.async {
+                guard let self, self.lastArtworkKey == key, let model = self.model, model.nowPlaying != nil else { return }
+                model.nowPlaying?.artwork = image
+            }
+        }
+    }
+
+    enum Command: String { case playpause, next = "next track", previous = "previous track" }
+
+    static func send(_ command: Command, to player: IslandModel.NowPlaying.Player) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            var error: NSDictionary?
+            NSAppleScript(source: "tell application \"\(player.rawValue)\" to \(command.rawValue)")?.executeAndReturnError(&error)
+        }
+    }
+}
+
+// MARK: - Calendar
+
+/// Next event today, from the calendars on this Mac. Only runs once you've turned it on and allowed access.
+final class CalendarSource {
+    private weak var model: IslandModel?
+    private let store = EKEventStore()
+    private var timer: Timer?
+    private var observer: NSObjectProtocol?
+
+    init(model: IslandModel) { self.model = model }
+
+    static var authorized: Bool {
+        EKEventStore.authorizationStatus(for: .event) == .fullAccess
+    }
+
+    func requestAccess(_ done: @escaping (Bool) -> Void) {
+        store.requestFullAccessToEvents { granted, _ in DispatchQueue.main.async { done(granted) } }
+    }
+
+    func start() {
+        guard Self.authorized, timer == nil else { return }
+        refresh()
+        let t = Timer(timeInterval: 60, repeats: true) { [weak self] _ in self?.refresh() }
+        t.tolerance = 10
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+        observer = NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: store, queue: .main) { [weak self] _ in
+            self?.refresh()
+        }
+    }
+
+    func stop() {
+        timer?.invalidate(); timer = nil
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+        observer = nil
+        model?.nextEvent = nil
+    }
+
+    private func refresh() {
+        let now = Date()
+        let end = Calendar.current.date(byAdding: .hour, value: 12, to: now) ?? now
+        let predicate = store.predicateForEvents(withStart: now.addingTimeInterval(-3600), end: end, calendars: nil)
+        let next = store.events(matching: predicate)
+            .filter { !$0.isAllDay && $0.endDate > now && $0.status != .canceled }
+            .sorted { $0.startDate < $1.startDate }
+            .first
+        let event = next.map { IslandModel.Event(title: $0.title ?? "Event", start: $0.startDate, end: $0.endDate,
+                                                 color: $0.calendar?.color, location: $0.location) }
+        if model?.nextEvent != event { withAnimation(Motion.island) { model?.nextEvent = event } }
+    }
+}
+
+// MARK: - Downloads
+
+/// Shows downloads in progress (Safari, Chrome, Firefox and others that use a temporary file) and
+/// tells you when they finish. Watches the Downloads folder for changes instead of polling it.
+final class DownloadsSource {
+    private weak var model: IslandModel?
+    private var source: DispatchSourceFileSystemObject?
+    private var fd: Int32 = -1
+    private var active: [String: UUID] = [:]     // temp path → activity id
+    private var poll: Timer?
+    private let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads")
+    private static let suffixes = [".download", ".crdownload", ".part", ".partial", ".opdownload"]
+
+    init(model: IslandModel) { self.model = model }
+
+    private var wanted = false
+    private var opening = false
+
+    func start() {
+        wanted = true
+        guard source == nil, !opening else { return }
+        opening = true
+        let path = folder.path
+        // open() waits while macOS asks for access to Downloads, so it must never run on the main thread.
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let fd = open(path, O_EVTONLY)
+            DispatchQueue.main.async {
+                guard let self else { if fd >= 0 { close(fd) }; return }
+                self.opening = false
+                guard fd >= 0 else { return }
+                guard self.wanted, self.source == nil else { close(fd); return }
+                self.attach(fd)
+            }
+        }
+    }
+
+    private func attach(_ fd: Int32) {
+        self.fd = fd
+        let s = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .rename, .delete], queue: .main)
+        s.setEventHandler { [weak self] in self?.scan() }
+        s.setCancelHandler { close(fd) }
+        s.resume()
+        source = s
+        scan()
+    }
+
+    func stop() {
+        wanted = false
+        source?.cancel(); source = nil
+        poll?.invalidate(); poll = nil
+        for id in active.values { model?.endActivity(id) }
+        active = [:]
+    }
+
+    private func scan() {
+        guard let model else { return }
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        let partial = Set(names.filter { n in Self.suffixes.contains { n.hasSuffix($0) } })
+        for name in partial {
+            let path = folder.appendingPathComponent(name).path
+            let (detail, progress) = Self.describe(path)
+            if let id = active[path] {
+                model.updateActivity(id, detail: detail, progress: progress)
+            } else {
+                active[path] = model.beginActivity(Self.finalName(name), symbol: "arrow.down.circle.fill", detail: detail)
+            }
+        }
+        for (path, id) in active where !partial.contains((path as NSString).lastPathComponent) {
+            model.endActivity(id)
+            active[path] = nil
+            let final = folder.appendingPathComponent(Self.finalName((path as NSString).lastPathComponent))
+            if FileManager.default.fileExists(atPath: final.path) {
+                model.showToast(symbol: "checkmark.circle.fill", tint: .green, title: "Downloaded", subtitle: final.lastPathComponent,
+                                actionTitle: "Show") { NSWorkspace.shared.activateFileViewerSelecting([final]) }
+            }
+        }
+        // While something is downloading, refresh sizes every second; otherwise rely on folder events.
+        if active.isEmpty {
+            poll?.invalidate(); poll = nil
+        } else if poll == nil {
+            let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.scan() }
+            t.tolerance = 0.3
+            RunLoop.main.add(t, forMode: .common)
+            poll = t
+        }
+    }
+
+    static func finalName(_ name: String) -> String {
+        for s in suffixes where name.hasSuffix(s) { return String(name.dropLast(s.count)) }
+        return name
+    }
+
+    /// Safari's .download bundle records total and received bytes; other browsers only show the size so far.
+    static func describe(_ path: String) -> (String?, Double?) {
+        let fm = FileManager.default
+        var isDir: ObjCBool = false
+        fm.fileExists(atPath: path, isDirectory: &isDir)
+        if isDir.boolValue {
+            if let plist = NSDictionary(contentsOfFile: path + "/Info.plist"),
+               let total = plist["DownloadEntryProgressTotalToLoad"] as? Double, total > 0,
+               let done = plist["DownloadEntryProgressBytesSoFar"] as? Double {
+                return ("\(format(done)) of \(format(total))", min(1, done / total))
+            }
+            let size = (try? fm.subpathsOfDirectory(atPath: path))?.reduce(0.0) { sum, sub in
+                sum + ((try? fm.attributesOfItem(atPath: path + "/" + sub)[.size] as? Double) ?? 0)
+            } ?? 0
+            return (format(size), nil)
+        }
+        let size = (try? fm.attributesOfItem(atPath: path)[.size] as? Double) ?? 0
+        return (format(size), nil)
+    }
+
+    static func format(_ bytes: Double) -> String {
+        ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+    }
+}

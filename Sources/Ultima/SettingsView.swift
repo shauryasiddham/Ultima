@@ -5,30 +5,42 @@ import CommandBar
 import DesignSystem
 import Updates
 import Clipboard
+import AI
+import Island
+import AutoQuit
+import Fans
 
-/// One window, a few panes. Panes appear here only once their feature ships.
+/// One window, a few panes: General, Command Bar, Island, Fans, Auto-Quit, AI, Updates.
 struct SettingsView: View {
     enum Pane: String, CaseIterable, Identifiable {
         case general = "General"
         case commandBar = "Command Bar"
+        case island = "Island"
+        case fans = "Fans"
+        case autoQuit = "Auto-Quit"
+        case ai = "AI"
         case updates = "Updates"
         var id: String { rawValue }
         var symbol: String {
             switch self {
             case .general: return "gearshape"
             case .commandBar: return "command"
+            case .island: return "capsule.tophalf.filled"
+            case .fans: return "fan"
+            case .autoQuit: return "moon.zzz"
+            case .ai: return "sparkles"
             case .updates: return "arrow.triangle.2.circlepath"
             }
         }
     }
 
-    let engine: SearchEngine
-    let updates: UpdateController
-    let clipboard: ClipboardMonitor
-    let snippets: ListStore<Snippet>
-    let commands: ListStore<CustomCommand>
-    let applyHotKey: () -> Bool
-    @State private var pane: Pane? = DevHooks.value("--settings-pane").flatMap(Pane.init(rawValue:)) ?? .general
+    let app: AppDelegate
+    @State private var pane: Pane?
+
+    init(app: AppDelegate, initialPane: Pane? = nil) {
+        self.app = app
+        _pane = State(initialValue: initialPane ?? DevHooks.value("--settings-pane").flatMap(Pane.init(rawValue:)) ?? .general)
+    }
 
     var body: some View {
         NavigationSplitView {
@@ -39,21 +51,27 @@ struct SettingsView: View {
         } detail: {
             Group {
                 switch pane ?? .general {
-                case .general: GeneralPane(applyHotKey: applyHotKey)
-                case .commandBar: CommandBarPane(engine: engine, clipboard: clipboard, snippets: snippets, commands: commands)
-                case .updates: UpdatesPane(updates: updates)
+                case .general: GeneralPane(applyHotKey: { app.applyHotKey() }, showOnboarding: { app.showOnboarding() })
+                case .commandBar: CommandBarPane(engine: app.commandBar.engine, clipboard: app.clipboard,
+                                                 snippets: app.snippets, commands: app.customCommands)
+                case .island: IslandPane(island: app.island)
+                case .fans: FansPane(fans: app.fans)
+                case .autoQuit: AutoQuitPane(manager: app.autoQuit)
+                case .ai: AIPane(ai: app.ai)
+                case .updates: UpdatesPane(updates: app.updates)
                 }
             }
             .formStyle(.grouped)
             .navigationTitle((pane ?? .general).rawValue)
         }
-        .frame(minWidth: 700, minHeight: 500)
+        .frame(minWidth: 740, minHeight: 540)
     }
 }
 
 struct GeneralPane: View {
     @ObservedObject var prefs = Preferences.shared
     let applyHotKey: () -> Bool
+    let showOnboarding: () -> Void
 
     var body: some View {
         Form {
@@ -68,6 +86,7 @@ struct GeneralPane: View {
             }
             Section {
                 LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev")
+                Button("Show Welcome Tour") { showOnboarding() }
             } footer: {
                 Text("Ultima keeps everything on this Mac. No accounts, no tracking.")
                     .font(Typography.caption)

@@ -1,4 +1,6 @@
 import AppKit
+import SwiftUI
+import Island
 
 /// Developer-only launch flags so changes can be checked without touching the keyboard.
 /// Inert unless Ultima is launched with these arguments (normal launches never pass them).
@@ -9,11 +11,19 @@ import AppKit
 ///   --show-settings              open Settings (add --settings-pane "Command Bar" to pick a pane)
 ///   --show-onboarding            open the welcome window
 ///   --check-updates              run a visible update check
+///   --island-demo                fill the island with a timer, a song and a toast
+///   --expand-island              open the island as if hovered
+///   --ask "question"             open the command bar and ask the AI (Tab)
+///   --fan-test                   run the supervised fan-control test and print the result
+///   --autoquit-test BUNDLE_ID    pretend an hour passed and run that one app's auto-quit rule
+///   --onboarding-step N          open the welcome tour at step N (with --show-onboarding)
 ///   --snapshot /path/to/dir      after a moment, save each visible Ultima window as a PNG
 ///                                (renders Ultima's own views; needs no Screen Recording permission)
 enum DevHooks {
     static let args = ProcessInfo.processInfo.arguments
-    static var isActive: Bool { args.contains { $0.hasPrefix("--show-") || $0 == "--snapshot" } }
+    static var isActive: Bool {
+        args.contains { $0.hasPrefix("--show-") || ["--snapshot", "--island-demo", "--expand-island", "--ask", "--fan-test", "--autoquit-test"].contains($0) }
+    }
 
     static func value(_ flag: String) -> String? {
         guard let i = args.firstIndex(of: flag), i + 1 < args.count else { return nil }
@@ -43,6 +53,44 @@ enum DevHooks {
                 delay += 0.4
             }
         }
+        if args.contains("--island-demo") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                let m = app.island.model
+                m.startTimer(seconds: 299, label: "Tea")
+                m.nowPlaying = IslandModel.NowPlaying(player: .music, title: "Clair de Lune", artist: "Claude Debussy",
+                                                      isPlaying: true, artwork: nil)
+            }
+            delay = max(delay, 1.2 + (value("--wait").flatMap(Double.init) ?? 0))
+        }
+        if args.contains("--expand-island") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                withAnimation(nil) { app.island.model.expanded = true }
+            }
+            delay += 0.8
+        }
+        if let q = value("--ask") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                app.commandBar.show()
+                app.commandBar.engine.query = q
+                app.commandBar.engine.askAI()
+            }
+            delay += Double(value("--wait").flatMap(Double.init) ?? 8)
+        }
+        if args.contains("--fan-test") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                app.fans.runControlTest { result in
+                    FileHandle.standardError.write("fan-test: \(result)\n".data(using: .utf8)!)
+                }
+            }
+        }
+        if let id = value("--autoquit-test") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                app.autoQuit.check(only: id)
+                app.autoQuit.check(now: Date().addingTimeInterval(3600), only: id)
+                let r = app.autoQuit.recent.first.map { "asked \($0.appName) to quit (\($0.reason))" } ?? "nothing quit"
+                FileHandle.standardError.write("autoquit-test: \(r)\n".data(using: .utf8)!)
+            }
+        }
         if let dir = value("--snapshot") {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay + 0.8) { snapshot(to: dir) }
         }
@@ -57,7 +105,8 @@ enum DevHooks {
                   let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
             view.cacheDisplay(in: view.bounds, to: rep)
             guard let png = rep.representation(using: .png, properties: [:]) else { continue }
-            let name = window is NSPanel ? "commandbar" : window.title
+            let kind = String(describing: type(of: window))
+            let name = kind.contains("Island") ? "island" : window is NSPanel ? "commandbar" : window.title
             let file = "\(dir)/\(n)-\(name.replacingOccurrences(of: " ", with: "_")).png"
             try? png.write(to: URL(fileURLWithPath: file))
             n += 1

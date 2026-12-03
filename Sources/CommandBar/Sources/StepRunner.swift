@@ -4,9 +4,13 @@ import SystemKit
 
 /// Runs a custom command's steps in order.
 enum StepRunner {
-    static func run(_ command: CustomCommand) {
+    static func run(_ command: CustomCommand, island: IslandHooks? = nil) {
         let steps = command.parsed.compactMap { try? $0.get() }
+        // Commands with waits take a while; show them in the island until they finish.
+        let showsProgress = steps.contains { if case .wait = $0 { return true } else { return false } }
+        let activity = showsProgress ? island?.beginActivity(command.name) : nil
         DispatchQueue.global(qos: .userInitiated).async {
+            defer { if let activity { DispatchQueue.main.async { island?.endActivity(activity) } } }
             for step in steps {
                 if case .wait(let s) = step {
                     Thread.sleep(forTimeInterval: s)

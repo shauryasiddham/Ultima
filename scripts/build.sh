@@ -18,7 +18,20 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
 cp "$BIN_DIR/Ultima" "$APP/Contents/MacOS/Ultima"
 sed -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD_NUMBER/" Support/Info.plist > "$APP/Contents/Info.plist"
-[ -f Support/AppIcon.icns ] && cp Support/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+# The app icon is drawn by scripts/make-icon.swift (no binary art in the repo); cached until the script changes.
+ICON_CACHE=".build/icon/AppIcon.icns"
+if [ ! -f "$ICON_CACHE" ] || [ scripts/make-icon.swift -nt "$ICON_CACHE" ]; then
+  echo "▸ Drawing app icon…"
+  mkdir -p .build/icon
+  swift scripts/make-icon.swift .build/icon/AppIcon.iconset >/dev/null
+  iconutil -c icns .build/icon/AppIcon.iconset -o "$ICON_CACHE"
+fi
+cp "$ICON_CACHE" "$APP/Contents/Resources/AppIcon.icns"
+# Optional root fan helper and its installer (the user installs it once with sudo).
+mkdir -p "$APP/Contents/Helpers"
+cp "$BIN_DIR/UltimaFanHelper" "$APP/Contents/Helpers/UltimaFanHelper"
+cp scripts/install-fan-helper.sh "$APP/Contents/Resources/install-fan-helper.sh"
+chmod 755 "$APP/Contents/Resources/install-fan-helper.sh"
 # Embed any frameworks SwiftPM produced (Sparkle, later).
 for fw in "$BIN_DIR"/*.framework; do
   [ -e "$fw" ] && cp -R "$fw" "$APP/Contents/Frameworks/"
@@ -37,6 +50,7 @@ echo "▸ Signing…"
 for fw in "$APP"/Contents/Frameworks/*.framework; do
   [ -e "$fw" ] && sign "$fw"
 done
+sign --identifier io.github.shauryasiddham.ultima.fanhelper --options runtime "$APP/Contents/Helpers/UltimaFanHelper"
 sign --identifier io.github.shauryasiddham.ultima "$APP"
 codesign -dvv "$APP" 2>&1 | grep -E "Authority|Signature=" || true
 echo "✓ Built $APP (v$VERSION, build $BUILD_NUMBER)"

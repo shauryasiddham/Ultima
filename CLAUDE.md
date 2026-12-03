@@ -9,11 +9,12 @@ only ever ask them to copy-paste a command or click something specific.
 - [x] M2 Command bar core
 - [x] M3 Auto-update pipeline (Sparkle 2.10 + GitHub Releases + appcast, `scripts/release.sh`)
 - [x] M4 Command bar complete (clipboard, snippets, windows, processes/ports, contacts, bookmarks, dictionary, custom commands)
-- [ ] M5 Dynamic Island
-- [ ] M6 Auto-quit
-- [ ] M7 Fans (monitor first; supervised write test)
-- [ ] M8 AI
-- [ ] M9 Polish + profiling
+- [x] M5 Dynamic Island
+- [x] M6 Auto-quit (verified: quits a test app politely, leaves others)
+- [x] M7 Fans: monitor verified on M5. Write path built (root helper) but NOT verified until the user installs
+      the helper and `--fan-test` passes; result is stored in UserDefaults `fanControlVerified`.
+- [x] M8 AI (Apple on-device verified end to end; Gemini CLI installed but not signed in; Claude CLI not installed)
+- [x] M9 Polish + profiling (idle ≈0.25% CPU, ~62 MB RSS with the menu bar readout on)
 
 ## Build & test
 The cloud session is Linux and cannot build macOS apps. Builds run on the user's Mac
@@ -24,7 +25,8 @@ The cloud session is Linux and cannot build macOS apps. Builds run on the user's
 - `scripts/setup-signing.sh` ran once (by the user; the Mac blocks remote keychain access) and created
   the self-signed "Ultima Local Signing" cert. Designated requirement = identifier + cert leaf hash, stable.
 - Dev launch flags (Sources/Ultima/DevHooks.swift): `--show-command-bar --query "x" --move N --show-settings
-  --show-onboarding --settings-pane "Command Bar" --snapshot DIR`. Snapshots render Ultima's own windows to PNG (no Screen Recording needed;
+  --show-onboarding --onboarding-step N --settings-pane "Command Bar" --island-demo --expand-island --ask "q" --wait N
+  --fan-test --autoquit-test BUNDLE_ID --snapshot DIR`. Any dev flag skips onboarding and the Downloads watcher (no prompts). Snapshots render Ultima's own windows to PNG (no Screen Recording needed;
   vibrancy doesn't render in them). The remote session cannot run `screencapture`.
 
 ### Working across the two copies
@@ -61,15 +63,34 @@ No .xcodeproj: Package.swift is the project. Don't add SwiftPM *resources* to ta
 - `CommandBar`: non-activating NSPanel + SwiftUI. SearchEngine ranks in-memory sources synchronously
   per keystroke; Spotlight file results (NSMetadataQuery, debounced 60 ms) merge in afterwards while
   keeping the selected item. Keys are handled by a local NSEvent monitor (arrows, ↩ ⌘↩ ⌥↩, ⌘1–9, ⌃N/⌃P, Esc, ⌘,).
-  Tab is reserved for "Ask AI".
+  Tab asks AI about the typed text.
 - `Clipboard`: ClipboardMonitor (polls changeCount every 0.5 s, skips concealed/transient types, clipboard.json).
 - Command bar modes come from `QueryMode` (clip, win, ps/kill, port/ports, define, snip, @). Custom commands are
   plain-language steps parsed by `Step.parse`; snippets and commands live in snippets.json / commands.json (`ListStore`).
   Permissions are requested one at a time via `Permissions.ensure` only when a feature needs them.
-- `Ultima` (app): AppDelegate wiring, status item, Preferences, Settings window (panes appear only once
-  their feature ships), Onboarding.
+- `Island`: IslandController (one non-activating .statusBar panel per notched display, hover via global mouseMoved
+  monitor, hides when the front app's window covers the screen), IslandModel (timers, toasts, activities, now playing,
+  next event, AI answer; `compact` decides what wins), NowPlayingSource (Music/Spotify distributed notifications +
+  AppleScript), CalendarSource (EventKit, opt-in), DownloadsSource (DispatchSource on ~/Downloads; open() runs off the
+  main thread because it blocks on the TCC prompt).
+- `AI`: AIService with providers apple (FoundationModels, weak-linked), gemini (`gemini -p … -o text`,
+  env GOOGLE_GENAI_USE_GCA=true; ready when ~/.gemini/oauth_creds.json exists), claude (`claude -p … --permission-mode plan`).
+  CLIs run in the empty "Application Support/Ultima/AI Workspace" folder. Tab in the command bar asks; Esc returns.
+- `AutoQuit`: AutoQuitManager (autoquit.json rules, 30 s check, CGWindowList window counts, CoreAudio per-process
+  output to skip apps playing sound, polite `terminate()` only). Pure policy in UltimaCore/FeatureLogic.swift.
+- `Sensors`: SMC reader (raw IOKit struct), HardwareSensors (fans + Tp*/Te* CPU, Tg* GPU temps). On M5: FNum=1,
+  F0Mn 2317 / F0Mx 6550, mode key is lowercase `F0md` (no F0Md, no Ftst). Shared with the helper.
+- `Fans`: FanController (poll 3 s when visible/active else 10 s, profiles via FanPolicy, heat alerts, menu bar readout).
+- `UltimaFanHelper`: root LaunchDaemon (io.github.shauryasiddham.ultima.fanhelper) at /Library/PrivilegedHelperTools,
+  socket /var/run/io.github.shauryasiddham.ultima.fans.sock; commands ping/status/auto/`set FAN RPM` (clamped to
+  [Mn, Mx]); restores automatic on start, on signals, and 20 s after the last heartbeat; accepts only the console
+  user's uid or root. Installed by `sudo …/Ultima.app/Contents/Resources/install-fan-helper.sh` (`--uninstall`),
+  which verifies the helper's signature (identifier + cert leaf hash) first.
+- `Ultima` (app): AppDelegate wiring, status item, Preferences, Settings window (seven panes: General,
+  Command Bar, Island, Fans, Auto-Quit, AI, Updates; FeaturePanes.swift), Onboarding (four steps).
 
-Data lives in `~/Library/Application Support/Ultima/` (usage.json). Prefs in UserDefaults.
+Data lives in `~/Library/Application Support/Ultima/` (usage.json, clipboard.json, snippets.json, commands.json,
+autoquit.json). The app icon is drawn by scripts/make-icon.swift at build time (no binary art in the repo). Prefs in UserDefaults.
 
 ## Decisions (and why)
 - **No paid Apple Developer account.** Sign with a stable self-signed cert so TCC permissions survive
@@ -80,7 +101,8 @@ Data lives in `~/Library/Application Support/Ultima/` (usage.json). Prefs in Use
   free, private) as the default; (2) Gemini via Google's Antigravity CLI (`agy -p`, successor to Gemini CLI
   for personal accounts since June 2026) signed in with the user's Google AI Pro subscription;
   (3) optional Claude via the Claude Code CLI (`claude -p`) using their Claude login.
-  Verify flags/behaviour on the Mac before relying on them; third-party sources disagreed.
+  Implemented with the `gemini` CLI (0.71 via Homebrew, works with "Sign in with Google"); `agy` isn't installed.
+  If Google moves personal accounts off `gemini`, add `agy` as another CLI provider in AIService.
   Local open-weight models were rejected: 5–8 GB RAM on a 16 GB machine conflicts with "light".
 - **No currency conversion** (user doesn't want it; it would also add a network call).
 - **Notifications from other apps can't be read** on modern macOS; the island shows Ultima's own events.

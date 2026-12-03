@@ -4,6 +4,16 @@ import UltimaCore
 import SystemKit
 import DesignSystem
 import Clipboard
+import AI
+
+/// Ways the command bar hands things to the Dynamic Island (wired up by the app).
+public struct IslandHooks {
+    public var startTimer: (TimeInterval, String) -> Void = { _, _ in }
+    public var showAnswer: (AIService) -> Void = { _ in }
+    public var beginActivity: (String) -> UUID = { _ in UUID() }
+    public var endActivity: (UUID) -> Void = { _ in }
+    public init() {}
+}
 
 /// Everything the command bar reads from or acts on, created once by the app.
 public struct CommandBarServices {
@@ -11,14 +21,18 @@ public struct CommandBarServices {
     public let clipboard: ClipboardMonitor
     public let snippets: ListStore<Snippet>
     public let commands: ListStore<CustomCommand>
+    public let ai: AIService
+    public let island: IslandHooks
     public let openSettings: () -> Void
 
     public init(usage: UsageStore, clipboard: ClipboardMonitor, snippets: ListStore<Snippet>,
-                commands: ListStore<CustomCommand>, openSettings: @escaping () -> Void) {
+                commands: ListStore<CustomCommand>, ai: AIService, island: IslandHooks, openSettings: @escaping () -> Void) {
         self.usage = usage
         self.clipboard = clipboard
         self.snippets = snippets
         self.commands = commands
+        self.ai = ai
+        self.island = island
         self.openSettings = openSettings
     }
 }
@@ -35,10 +49,18 @@ public final class SearchEngine: ObservableObject {
         public let keys: String
     }
 
-    @Published public var query: String = "" { didSet { if query != oldValue { queryChanged() } } }
+    @Published public var query: String = "" {
+        didSet {
+            guard query != oldValue else { return }
+            if aiActive { leaveAI(cancel: true) }
+            queryChanged()
+        }
+    }
     @Published public private(set) var items: [SearchItem] = []
     @Published public var selectedIndex: Int = 0
     @Published public private(set) var confirming: Confirmation?
+    /// True while an AI answer is showing in place of the results.
+    @Published public private(set) var aiActive = false
 
     public let services: CommandBarServices
     public var usage: UsageStore { services.usage }
@@ -70,7 +92,75 @@ public final class SearchEngine: ObservableObject {
         apps.refreshIfStale()
         extras.refreshIfStale()
         confirming = nil
+        if aiActive { leaveAI(cancel: false) }
         if query.isEmpty { queryChanged() } else { query = "" }
+    }
+
+    // MARK: - AI
+
+    /// Tab: ask the AI whatever is typed.
+    public func askAI() {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return }
+        run(.ask(q))
+    }
+
+    public func run(_ task: AITask) {
+        confirming = nil
+        services.ai.run(task)
+        withAnimation(Motion.snappy) { aiActive = true }
+    }
+
+    /// Esc / typing: back to the results.
+    public func leaveAI(cancel: Bool) {
+        if cancel { services.ai.cancel() }
+        withAnimation(Motion.snappy) { aiActive = false }
+    }
+
+    /// Called when the bar closes. An answer that's still coming (or that you haven't used yet)
+    /// moves to the island instead of disappearing.
+    public func didHide() {
+        guard aiActive else { return }
+        if services.ai.isBusy || services.ai.phase == .done { services.island.showAnswer(services.ai) }
+        aiActive = false
+    }
+
+    /// The three things you can do with an answer.
+    public var aiActions: [SearchItem.Action] {
+        let ai = services.ai
+        let text = ai.text
+        let replace = ai.task?.producesReplacement ?? false
+        return [
+            .init(replace ? "Paste" : "Copy") { replace ? Paster.paste(text) : Paster.setPlainText(text) },
+            .init(replace ? "Copy" : "Paste", .command) { replace ? Paster.setPlainText(text) : Paster.paste(text) },
+            .init("Send to Island", .option) { [weak self] in
+                guard let self else { return }
+                self.services.island.showAnswer(ai)
+                self.aiActive = false
+            },
+        ]
+    }
+
+    /// Runs one of the answer actions. Returns true if the bar should close.
+    public func performAI(_ trigger: SearchItem.Action.Trigger) -> Bool {
+        let ai = services.ai
+        guard ai.phase == .done || (trigger == .option && ai.isBusy),
+              let action = aiActions.first(where: { $0.trigger == trigger }) else { return false }
+        action.perform()
+        if trigger != .option { aiActive = false }
+        return true
+    }
+
+    private func clipboardTask(_ make: @escaping (String) -> AITask) -> () -> Void {
+        { [weak self] in
+            let text = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard let self else { return }
+            if text.isEmpty {
+                self.setModeItems([], empty: "Copy some text first, then run this again.")
+                return
+            }
+            self.run(make(text))
+        }
     }
 
     public var selectedItem: SearchItem? {
@@ -206,7 +296,20 @@ public final class SearchEngine: ObservableObject {
                 let count = c.parsed.count
                 return SearchItem(id: id, title: c.name, subtitle: "Your command · \(count) step\(count == 1 ? "" : "s")",
                                   icon: .symbol("wand.and.stars", Palette.accent), kind: "Command",
-                                  actions: [.init("Run") { StepRunner.run(c) }])
+                                  actions: [.init("Run") { [weak self] in StepRunner.run(c, island: self?.services.island) }])
+            }
+        }
+        let aiCommands: [(String, String, String, [String], (String) -> AITask)] = [
+            ("ai:summarize", "Summarize Clipboard", "text.badge.star", ["ai", "tldr", "summary"], { .summarize($0) }),
+            ("ai:polite", "Rewrite Clipboard Politely", "hand.wave.fill", ["ai", "rewrite", "polite", "email"], { .rewritePolitely($0) }),
+            ("ai:grammar", "Fix Grammar in Clipboard", "checkmark.seal.fill", ["ai", "spelling", "proofread"], { .fixGrammar($0) }),
+            ("ai:error", "Explain Error in Clipboard", "exclamationmark.bubble.fill", ["ai", "debug", "bug"], { .explainError($0) }),
+            ("ai:translate", "Translate Clipboard to English", "character.bubble.fill", ["ai", "language"], { .translateToEnglish($0) }),
+        ]
+        for (id, title, symbol, keywords, make) in aiCommands {
+            add(id, title, keywords, boost: 0.02) { [weak self] in
+                SearchItem(id: id, title: title, subtitle: "Uses what you copied · AI", icon: .symbol(symbol, .purple), kind: "AI",
+                           actions: [.init("Run", keepsOpen: true) { self?.clipboardTask(make)() }])
             }
         }
         for p in extras.people {
@@ -305,7 +408,8 @@ public final class SearchEngine: ObservableObject {
         }
 
         let ranked = Ranker.rank(query: q, candidates: candidates, usage: usage.data, limit: 30)
-        let answers = InstantAnswers.items(for: q)
+        var answers = InstantAnswers.items(for: q)
+        if let timer = TimerParser.parse(q) { answers.insert(timerItem(timer), at: 0) }
         let web = webItem(q)
         fileItems = []
         publish(answers: answers, ranked: materialize(ranked), web: web)
@@ -331,7 +435,7 @@ public final class SearchEngine: ObservableObject {
         let keepSelection = selectedIndex > 0
         var merged = (ranked + fileItems).sorted { $0.score > $1.score }
         if merged.count > 40 { merged.removeLast(merged.count - 40) }
-        let all = answers + merged + [web]
+        let all = answers + merged + [askItem(query.trimmingCharacters(in: .whitespaces)), web]
         items = all
         if keepSelection, let previousID, let i = all.firstIndex(where: { $0.id == previousID }) {
             selectedIndex = i
@@ -386,6 +490,26 @@ public final class SearchEngine: ObservableObject {
             }
             self.items = suggestions + recent
         }
+    }
+
+    private func timerItem(_ t: TimerRequest) -> SearchItem {
+        let hooks = services.island
+        var item = SearchItem(id: "answer:timer", title: "Start \(DurationText.words(t.seconds)) timer",
+                              subtitle: t.label.isEmpty ? "Counts down in the island" : t.label,
+                              icon: .symbol("timer", .orange), kind: "Timer",
+                              actions: [.init("Start") { hooks.startTimer(t.seconds, t.label) }])
+        item.learns = false
+        item.score = 100
+        return item
+    }
+
+    private func askItem(_ q: String) -> SearchItem {
+        let provider = services.ai.activeProvider?.shortName ?? "AI"
+        var item = SearchItem(id: "ai:ask", title: "Ask AI: “\(q)”", subtitle: provider + " · or press Tab",
+                              icon: .symbol("sparkles", .purple), kind: "AI",
+                              actions: [.init("Ask", keepsOpen: true) { [weak self] in self?.askAI() }])
+        item.learns = false
+        return item
     }
 
     private func webItem(_ q: String) -> SearchItem {

@@ -6,8 +6,12 @@ import CommandBar
 import DesignSystem
 import Updates
 import Clipboard
+import AI
+import Island
+import AutoQuit
+import Fans
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let preferences = Preferences.shared
     let usage = UsageStore(fileURL: AppPaths.file("usage.json"))
     let updates = UpdateController()
@@ -18,6 +22,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let customCommands = ListStore<CustomCommand>(fileURL: AppPaths.file("commands.json"), defaults: [
         CustomCommand(name: "Focus Mode", script: "quit Messages\nquit Mail\nturn on dark mode"),
     ])
+    let ai = AIService()
+    let island = IslandController()
+    let autoQuit = AutoQuitManager(fileURL: AppPaths.file("autoquit.json"))
+    let fans = FanController()
     private(set) var commandBar: CommandBarController!
     private let hotKey = HotKey(id: 1)
     private var statusItem: NSStatusItem!
@@ -26,24 +34,73 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if preferences.clipboardHistory { clipboard.start() }
+
+        var hooks = IslandHooks()
+        let model = island.model
+        hooks.startTimer = { model.startTimer(seconds: $0, label: $1) }
+        hooks.showAnswer = { model.showAnswer($0) }
+        hooks.beginActivity = { model.beginActivity($0) }
+        hooks.endActivity = { model.endActivity($0) }
+
         commandBar = CommandBarController(services: CommandBarServices(
-            usage: usage, clipboard: clipboard, snippets: snippets, commands: customCommands,
+            usage: usage, clipboard: clipboard, snippets: snippets, commands: customCommands, ai: ai, island: hooks,
             openSettings: { [weak self] in self?.showSettings() }))
         hotKey.onPress = { [weak self] in self?.commandBar.toggle() }
         applyHotKey()
         setUpStatusItem()
 
+        island.start()
+        autoQuit.onQuit = { event in
+            model.showToast(symbol: "moon.zzz.fill", tint: .indigo, title: "Quit \(event.appName)",
+                            subtitle: event.reason.prefix(1).uppercased() + event.reason.dropFirst(),
+                            actionTitle: "Reopen", duration: 6) { [weak self] in self?.autoQuit.reopen(event) }
+        }
+        autoQuit.start()
+        fans.onHeat = { [weak self] temp in self?.warnAboutHeat(temp) }
+        fans.start()
+
         // Dev launch flags (see DevHooks) skip onboarding so it can't steal focus from what's being checked.
-        if !preferences.hasOnboarded && !DevHooks.isActive {
+        if DevHooks.isActive {
+            // Test launches never trigger permission prompts.
+        } else if !preferences.hasOnboarded {
             showOnboarding()
+        } else {
+            island.startDownloadsIfEnabled()
         }
         DevHooks.run(self)
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        // Give the fans back to Apple straight away (the helper would also do this by itself).
+        fans.restoreAutomatic()
     }
 
     /// Re-registers the global shortcut. Returns false if another app already owns it.
     @discardableResult
     func applyHotKey() -> Bool {
         hotKey.register(preferences.hotKey)
+    }
+
+    // MARK: - Heat
+
+    private func warnAboutHeat(_ temp: Double) {
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let rows = SystemParsers.processes(fromPS: ProcessControl.listProcesses()).sorted { $0.cpu > $1.cpu }
+            let top = rows.first { $0.cpu > 40 }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                let app = top.flatMap { NSRunningApplication(processIdentifier: $0.pid) }
+                let name = app?.localizedName ?? top?.name
+                let subtitle = top.map { "\(name ?? $0.name) is using \(Int($0.cpu))% CPU" } ?? "Nothing in particular is busy"
+                if let app, app.activationPolicy == .regular, let name {
+                    self.island.model.showToast(symbol: "thermometer.high", tint: .red, title: "Your Mac is running hot (\(Int(temp))°)",
+                                                subtitle: subtitle, actionTitle: "Quit \(name)", duration: 10) { app.terminate() }
+                } else {
+                    self.island.model.showToast(symbol: "thermometer.high", tint: .red, title: "Your Mac is running hot (\(Int(temp))°)",
+                                                subtitle: subtitle, duration: 8)
+                }
+            }
+        }
     }
 
     // MARK: - Menu bar
@@ -55,33 +112,60 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.image?.isTemplate = true
         }
         let menu = NSMenu()
-        let open = NSMenuItem(title: "Open Command Bar", action: #selector(openCommandBar), keyEquivalent: "")
-        open.target = self
-        menu.addItem(open)
+        menu.delegate = self
+        statusItem.menu = menu
+        fans.setMenu(menu)
+    }
+
+    /// Rebuilt each time it opens, so it always reflects the current state.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        @discardableResult
+        func item(_ title: String, _ action: Selector, key: String = "") -> NSMenuItem {
+            let i = NSMenuItem(title: title, action: action, keyEquivalent: key)
+            i.target = self
+            menu.addItem(i)
+            return i
+        }
+        item("Open Command Bar", #selector(openCommandBar))
+
+        if let cpu = fans.thermals.cpu {
+            menu.addItem(.separator())
+            var line = "CPU \(Int(cpu.rounded()))°"
+            if let gpu = fans.thermals.gpu { line += "  ·  GPU \(Int(gpu.rounded()))°" }
+            if let fan = fans.fans.first { line += fan.rpm < 100 ? "  ·  Fan off" : "  ·  Fan \(Int(fan.rpm)) rpm" }
+            let info = NSMenuItem(title: line, action: nil, keyEquivalent: "")
+            info.isEnabled = false
+            menu.addItem(info)
+        }
+
         menu.addItem(.separator())
-        let settings = NSMenuItem(title: "Settings…", action: #selector(openSettingsFromMenu), keyEquivalent: ",")
-        settings.target = self
-        menu.addItem(settings)
-        let update = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
-        update.target = self
-        menu.addItem(update)
+        if autoQuit.enabled {
+            if autoQuit.isPaused {
+                item("Resume Auto-Quit", #selector(resumeAutoQuit))
+            } else {
+                item("Pause Auto-Quit for 1 Hour", #selector(pauseAutoQuit))
+            }
+        }
+        menu.addItem(.separator())
+        item("Settings…", #selector(openSettingsFromMenu), key: ",")
+        item("Check for Updates…", #selector(checkForUpdates))
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit Ultima", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
-        statusItem.menu = menu
     }
 
     @objc private func openCommandBar() { commandBar.show() }
     @objc private func openSettingsFromMenu() { showSettings() }
     @objc private func checkForUpdates() { updates.checkForUpdates() }
+    @objc private func pauseAutoQuit() { autoQuit.pause(for: 3600) }
+    @objc private func resumeAutoQuit() { autoQuit.resume() }
 
     // MARK: - Windows
 
-    func showSettings() {
+    func showSettings(pane: SettingsView.Pane? = nil) {
         if settingsWindow == nil {
-            let view = SettingsView(engine: commandBar.engine, updates: updates, clipboard: clipboard,
-                                    snippets: snippets, commands: customCommands,
-                                    applyHotKey: { [weak self] in self?.applyHotKey() ?? false })
-            settingsWindow = Self.makeWindow(title: "Ultima Settings", size: NSSize(width: 760, height: 560), content: view)
+            let view = SettingsView(app: self, initialPane: pane)
+            settingsWindow = Self.makeWindow(title: "Ultima Settings", size: NSSize(width: 780, height: 580), content: view)
         }
         present(settingsWindow!)
     }
@@ -92,9 +176,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 guard let self else { return }
                 self.preferences.hasOnboarded = true
                 self.onboardingWindow?.close()
+                self.island.startDownloadsIfEnabled()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.commandBar.show() }
             }
-            let w = Self.makeWindow(title: "Welcome to Ultima", size: NSSize(width: 560, height: 520), content: view)
+            let w = Self.makeWindow(title: "Welcome to Ultima", size: NSSize(width: 560, height: 560), content: view)
             w.titlebarAppearsTransparent = true
             w.titleVisibility = .hidden
             w.isMovableByWindowBackground = true
