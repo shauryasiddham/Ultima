@@ -37,6 +37,8 @@ public final class SystemControls: ObservableObject {
     public var requestAccessibility: () -> Void = {}
     /// Set by the app: re-applies settings that start or stop things (key tap, device alerts).
     public var onSettingsChanged: () -> Void = {}
+    /// False for test launches: nothing that could show a macOS permission prompt (Bluetooth) runs.
+    public var allowPrompts = true
 
     weak var model: IslandModel?
     private var soundWatcher: AnyObject?
@@ -72,11 +74,16 @@ public final class SystemControls: ObservableObject {
         if k != keyboard { keyboard = k }
         let mic = SoundControl.isMicMuted()
         if mic != micMuted { micMuted = mic }
-        let bt = SystemToggles.isBluetoothOn()
-        if bt != bluetoothOn { bluetoothOn = bt }
         let dark = Self.isDarkMode()
         if dark != darkMode { darkMode = dark }
         if SystemToggles.isKeepingAwake != keepAwake { keepAwake = SystemToggles.isKeepingAwake }
+    }
+
+    /// Reading Bluetooth's state needs Bluetooth permission, so it's read only when the Controls page shows.
+    public func refreshBluetooth() {
+        guard allowPrompts else { return }
+        let bt = SystemToggles.isBluetoothOn()
+        if bt != bluetoothOn { bluetoothOn = bt }
     }
 
     public func setKeyTapActive(_ active: Bool) {
@@ -176,6 +183,7 @@ public final class SystemControls: ObservableObject {
     }
 
     public func toggleBluetooth() {
+        guard allowPrompts else { return }
         let target = !(SystemToggles.isBluetoothOn() ?? true)
         SystemToggles.setBluetooth(target)
         bluetoothOn = target
@@ -286,13 +294,13 @@ public final class SystemControls: ObservableObject {
 
     private func watchSleep() {
         // If Ultima quit or crashed while the Mac slept, put Bluetooth back now.
-        if defaults.bool(forKey: "bluetoothOffForSleep") {
+        if allowPrompts && defaults.bool(forKey: "bluetoothOffForSleep") {
             SystemToggles.setBluetooth(true)
             defaults.set(false, forKey: "bluetoothOffForSleep")
         }
         let wnc = NSWorkspace.shared.notificationCenter
         observers.append(wnc.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
-            guard let self, self.bluetoothOffWhileAsleep, SystemToggles.isBluetoothOn() == true else { return }
+            guard let self, self.allowPrompts, self.bluetoothOffWhileAsleep, SystemToggles.isBluetoothOn() == true else { return }
             self.defaults.set(true, forKey: "bluetoothOffForSleep")
             self.defaults.synchronize()
             SystemToggles.setBluetooth(false)

@@ -66,7 +66,7 @@ public enum KeyboardBacklight {
         return ids.first?.uint64Value
     }
 
-    public static var isAvailable: Bool { get() != nil }
+    public static var isAvailable: Bool { Self.get() != nil }
 
     /// 0…1
     public static func get() -> Double? {

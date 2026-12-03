@@ -77,7 +77,7 @@ enum DevHooks {
         if let kind = value("--hud") {
             let k: IslandModel.HUD.Kind = ["brightness": .brightness, "keyboard": .keyboard, "mic": .mic][kind] ?? .volume
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { app.island.model.showHUD(k, value: 0.62, muted: k == .mic) }
-            delay += 0.9
+            delay += 0.2
         }
         if args.contains("--device-demo") {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {

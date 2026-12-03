@@ -13,7 +13,7 @@ public final class QuitOnClose: ObservableObject {
 
     private let defaults = UserDefaults.standard
     @Published public var enabled: Bool {
-        didSet { defaults.set(enabled, forKey: "quitOnCloseEnabled"); enabled ? start() : stop() }
+        didSet { defaults.set(enabled, forKey: "quitOnCloseEnabled"); if enabled { start() } else { stop() } }
     }
     @Published public var exceptions: [String] {
         didSet { defaults.set(exceptions, forKey: "quitOnCloseExceptions") }

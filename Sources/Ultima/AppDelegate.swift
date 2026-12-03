@@ -60,6 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         wireIsland(model)
         island.start()
+        controls.allowPrompts = !DevHooks.isActive
         controls.start()
 
         let showQuit: (AutoQuitManager.Event) -> Void = { [weak self] event in

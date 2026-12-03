@@ -217,6 +217,7 @@ struct ControlsPage: View {
             .frame(height: IslandView.Layout.tiles)
             .islandCard()
         }
+        .onAppear { controls.refreshBluetooth() }
     }
 
     private var speedTitle: String {
