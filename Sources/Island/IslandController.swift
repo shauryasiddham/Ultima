@@ -193,7 +193,6 @@ public final class IslandController {
         guard model.expanded != value else { return }
         if value { Haptics.tick() }
         withAnimation(Motion.adaptive(Motion.island)) { model.expanded = value }
-        model.expandedChanged()
         for p in panels { p.panel.ignoresMouseEvents = !value }
     }
 

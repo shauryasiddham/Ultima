@@ -104,7 +104,7 @@ public final class IslandModel: ObservableObject {
     @Published public internal(set) var nextEvent: Event?
     @Published public internal(set) var answer: AIService?
     @Published public internal(set) var now = Date()
-    @Published public var expanded = false
+    @Published public var expanded = false { didSet { if expanded != oldValue { expandedChanged() } } }
 
     private var ticker: Timer?
     private var toastWork: DispatchWorkItem?
