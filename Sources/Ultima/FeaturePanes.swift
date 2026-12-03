@@ -128,7 +128,7 @@ struct IslandPane: View {
                     .disabled(appearance.hudStyle == .wings || appearance.hudStyle == .slim)
                 LabeledContent("Stays for") {
                     HStack {
-                        Slider(value: $appearance.hudDuration, in: 0.8...4, step: 0.1)
+                        Slider(value: Self.rounded($appearance.hudDuration, to: 0.1), in: 0.8...4)
                         Text(String(format: "%.1f s", appearance.hudDuration)).monospacedDigit().frame(width: 52, alignment: .trailing)
                     }
                     .frame(maxWidth: 260)
@@ -150,14 +150,14 @@ struct IslandPane: View {
             Section {
                 LabeledContent("Open after") {
                     HStack {
-                        Slider(value: $appearance.openDelay, in: 0...1, step: 0.05)
+                        Slider(value: Self.rounded($appearance.openDelay, to: 0.05), in: 0...1)
                         Text(Self.seconds(appearance.openDelay)).monospacedDigit().frame(width: 52, alignment: .trailing)
                     }
                     .frame(maxWidth: 260)
                 }
                 LabeledContent("Close after") {
                     HStack {
-                        Slider(value: $appearance.closeDelay, in: 0...2, step: 0.05)
+                        Slider(value: Self.rounded($appearance.closeDelay, to: 0.05), in: 0...2)
                         Text(Self.seconds(appearance.closeDelay)).monospacedDigit().frame(width: 52, alignment: .trailing)
                     }
                     .frame(maxWidth: 260)
@@ -198,12 +198,17 @@ extension IslandPane {
     func sizeSlider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, signed: Bool) -> some View {
         LabeledContent(title) {
             HStack {
-                Slider(value: value, in: range, step: 1)
+                Slider(value: Self.rounded(value, to: 1), in: range)
                 Text(signed && value.wrappedValue > 0 ? "+\(Int(value.wrappedValue)) pt" : "\(Int(value.wrappedValue)) pt")
                     .monospacedDigit().frame(width: 52, alignment: .trailing)
             }
             .frame(maxWidth: 260)
         }
+    }
+
+    /// A slider binding that snaps to `step` without drawing tick marks.
+    static func rounded(_ b: Binding<Double>, to step: Double) -> Binding<Double> {
+        Binding(get: { b.wrappedValue }, set: { b.wrappedValue = ($0 / step).rounded() * step })
     }
 
     static func seconds(_ value: Double) -> String {
