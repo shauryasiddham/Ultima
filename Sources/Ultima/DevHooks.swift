@@ -8,6 +8,7 @@ import AppKit
 ///   --move N                     move the selection N rows
 ///   --show-settings              open Settings
 ///   --show-onboarding            open the welcome window
+///   --check-updates              run a visible update check
 ///   --snapshot /path/to/dir      after a moment, save each visible Ultima window as a PNG
 ///                                (renders Ultima's own views; needs no Screen Recording permission)
 enum DevHooks {
@@ -23,6 +24,10 @@ enum DevHooks {
         var delay = 0.6
         if args.contains("--show-onboarding") {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { app.showOnboarding() }
+        }
+        if args.contains("--check-updates") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { app.updates.checkForUpdates() }
+            delay += 4
         }
         if args.contains("--show-settings") {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { app.showSettings() }

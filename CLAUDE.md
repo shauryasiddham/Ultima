@@ -44,6 +44,8 @@ and appcast as assets. Push the branch from the cloud copy first so the tag poin
   means installed copies can't accept new updates. Never commit it.
 - CFBundleVersion is a UTC timestamp (yyyymmddHHMM), so it always increases.
 - Checks: at launch (+5 s) and every 4 h. Install is one click in Sparkle's window.
+- Verified end to end on the Mac (0.1.0 build 1 → 0.2.0 via the live feed). Test again with:
+  `echo 0.1.0 > VERSION && ULTIMA_BUILD_NUMBER=1 scripts/build.sh`, install, launch with `--check-updates`.
 
 No .xcodeproj: Package.swift is the project. Don't add SwiftPM *resources* to targets
 (Bundle.module looks in the wrong place inside a hand-assembled .app); embed assets via build.sh.
