@@ -28,7 +28,7 @@ struct SettingsView: View {
     let snippets: ListStore<Snippet>
     let commands: ListStore<CustomCommand>
     let applyHotKey: () -> Bool
-    @State private var pane: Pane? = .general
+    @State private var pane: Pane? = DevHooks.value("--settings-pane").flatMap(Pane.init(rawValue:)) ?? .general
 
     var body: some View {
         NavigationSplitView {
@@ -72,6 +72,8 @@ struct GeneralPane: View {
                 Text("Ultima keeps everything on this Mac. No accounts, no tracking.")
                     .font(Typography.caption)
                     .foregroundStyle(Palette.textTertiary)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }
@@ -129,6 +131,8 @@ struct CommandBarPane: View {
                 Text("Type an alias in the command bar and its target always comes first. For example, “c” for Chrome.")
                     .font(Typography.caption)
                     .foregroundStyle(Palette.textTertiary)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             SnippetsSection(store: snippets)
@@ -149,6 +153,8 @@ struct CommandBarPane: View {
                 Text("Type “clip ” in the command bar to search what you've copied. Stored only on this Mac; passwords from password managers are skipped.")
                     .font(Typography.caption)
                     .foregroundStyle(Palette.textTertiary)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             Section {
@@ -157,6 +163,8 @@ struct CommandBarPane: View {
                 Text("Ultima ranks results by what you actually open. Resetting keeps your aliases.")
                     .font(Typography.caption)
                     .foregroundStyle(Palette.textTertiary)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .onAppear(perform: reload)
@@ -198,6 +206,8 @@ struct UpdatesPane: View {
                 Text("Ultima checks GitHub when it starts and every few hours. Updates are verified with Ultima's signature before they install.")
                     .font(Typography.caption)
                     .foregroundStyle(Palette.textTertiary)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }

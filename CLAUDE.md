@@ -8,7 +8,7 @@ only ever ask them to copy-paste a command or click something specific.
 - [x] M1 Project setup + design system
 - [x] M2 Command bar core
 - [x] M3 Auto-update pipeline (Sparkle 2.10 + GitHub Releases + appcast, `scripts/release.sh`)
-- [ ] M4 Command bar complete (clipboard, snippets, windows, processes/ports, contacts, bookmarks, dictionary, custom commands)
+- [x] M4 Command bar complete (clipboard, snippets, windows, processes/ports, contacts, bookmarks, dictionary, custom commands)
 - [ ] M5 Dynamic Island
 - [ ] M6 Auto-quit
 - [ ] M7 Fans (monitor first; supervised write test)
@@ -24,7 +24,7 @@ The cloud session is Linux and cannot build macOS apps. Builds run on the user's
 - `scripts/setup-signing.sh` ran once (by the user; the Mac blocks remote keychain access) and created
   the self-signed "Ultima Local Signing" cert. Designated requirement = identifier + cert leaf hash, stable.
 - Dev launch flags (Sources/Ultima/DevHooks.swift): `--show-command-bar --query "x" --move N --show-settings
-  --show-onboarding --snapshot DIR`. Snapshots render Ultima's own windows to PNG (no Screen Recording needed;
+  --show-onboarding --settings-pane "Command Bar" --snapshot DIR`. Snapshots render Ultima's own windows to PNG (no Screen Recording needed;
   vibrancy doesn't render in them). The remote session cannot run `screencapture`.
 
 ### Working across the two copies
@@ -62,6 +62,10 @@ No .xcodeproj: Package.swift is the project. Don't add SwiftPM *resources* to ta
   per keystroke; Spotlight file results (NSMetadataQuery, debounced 60 ms) merge in afterwards while
   keeping the selected item. Keys are handled by a local NSEvent monitor (arrows, ↩ ⌘↩ ⌥↩, ⌘1–9, ⌃N/⌃P, Esc, ⌘,).
   Tab is reserved for "Ask AI".
+- `Clipboard`: ClipboardMonitor (polls changeCount every 0.5 s, skips concealed/transient types, clipboard.json).
+- Command bar modes come from `QueryMode` (clip, win, ps/kill, port/ports, define, snip, @). Custom commands are
+  plain-language steps parsed by `Step.parse`; snippets and commands live in snippets.json / commands.json (`ListStore`).
+  Permissions are requested one at a time via `Permissions.ensure` only when a feature needs them.
 - `Ultima` (app): AppDelegate wiring, status item, Preferences, Settings window (panes appear only once
   their feature ships), Onboarding.
 

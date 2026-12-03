@@ -22,6 +22,8 @@ struct SnippetsSection: View {
             Text("Type “snip ” in the command bar, or just the snippet's name, then Return to paste it. {date}, {time} and {clipboard} are filled in for you.")
                 .font(Typography.caption)
                 .foregroundStyle(Palette.textTertiary)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .onAppear(perform: reload)
         .sheet(item: $editing) { s in
@@ -87,6 +89,8 @@ struct CustomCommandsSection: View {
             Text("Write one step per line in plain words, like “open Safari”, “quit Slack”, “turn on dark mode”, “wait 2 seconds”. Then find it in the command bar by name.")
                 .font(Typography.caption)
                 .foregroundStyle(Palette.textTertiary)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .onAppear(perform: reload)
         .sheet(item: $editing) { c in
@@ -129,6 +133,8 @@ struct CustomCommandEditor: View {
                 Text(Self.examples)
                     .font(Typography.caption)
                     .foregroundStyle(Palette.textTertiary)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(Array(problems.enumerated()), id: \.offset) { _, p in

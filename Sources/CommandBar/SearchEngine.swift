@@ -250,7 +250,7 @@ public final class SearchEngine: ObservableObject {
         var item = SearchItem(id: "snip:" + s.id.uuidString, title: s.name,
                               subtitle: preview.count > 90 ? String(preview.prefix(90)) + "…" : preview,
                               icon: .symbol("text.quote", .teal), kind: s.keyword.isEmpty ? "Snippet" : "Snippet · \(s.keyword)",
-                              actions: [.init(Paster.canPaste ? "Paste" : "Copy") { Paster.paste(expand()) },
+                              actions: [.init("Paste") { Paster.paste(expand()) },
                                         .init("Copy", .command) { Paster.setPlainText(expand()) }])
         item.learns = true
         return item
@@ -414,7 +414,11 @@ public final class SearchEngine: ObservableObject {
         case .all:
             return
         case .clipboard(let f):
-            setModeItems(clipboardItems(f), empty: "Nothing in your clipboard history matches.")
+            let empty: String
+            if !services.clipboard.isRunning { empty = "Clipboard history is off. Turn it on in Settings › Command Bar." }
+            else if services.clipboard.history.entries.isEmpty { empty = "Nothing copied yet. Anything you copy from now on shows up here." }
+            else { empty = "Nothing in your clipboard history matches." }
+            setModeItems(clipboardItems(f), empty: empty)
         case .snippets(let f):
             setModeItems(snippetItems(f), empty: services.snippets.items.isEmpty
                          ? "No snippets yet. Add some in Settings › Command Bar." : "No snippets match.")
@@ -511,7 +515,7 @@ public final class SearchEngine: ObservableObject {
                                   subtitle: [entry.sourceApp, when].compactMap { $0 }.joined(separator: " · "),
                                   icon: icon, kind: entry.kind == .link ? "Link" : entry.kind == .file ? "File" : "Text",
                                   actions: [
-                                      .init(Paster.canPaste ? "Paste" : "Copy") { Paster.paste(entry.text) },
+                                      .init("Paste") { Paster.paste(entry.text) },
                                       .init("Copy", .command) { Paster.setPlainText(entry.text) },
                                       .init("Delete", .option, keepsOpen: true) { [weak self] in
                                           clipboard.remove(entry.id)
@@ -529,7 +533,11 @@ public final class SearchEngine: ObservableObject {
 
     private func defineItems(_ word: String) -> [SearchItem] {
         guard let def = DictionaryLookup.define(word) else { return [] }
-        let clean = def.replacingOccurrences(of: "\n", with: " ")
+        var clean = def.replacingOccurrences(of: "\n", with: " ")
+        // The dictionary repeats the headword first ("serendipity | ˌsɛr… | noun …"); the row title already shows it.
+        if clean.lowercased().hasPrefix(word.lowercased()) {
+            clean = String(clean.dropFirst(word.count)).trimmingCharacters(in: CharacterSet(charactersIn: " |"))
+        }
         var item = SearchItem(id: "define:" + word, title: word, icon: .symbol("character.book.closed.fill", .brown),
                               kind: "Dictionary", style: .detail,
                               actions: [

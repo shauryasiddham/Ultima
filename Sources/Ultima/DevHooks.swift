@@ -6,7 +6,7 @@ import AppKit
 ///   --show-command-bar           open the command bar
 ///   --query "text"               type text into it
 ///   --move N                     move the selection N rows
-///   --show-settings              open Settings
+///   --show-settings              open Settings (add --settings-pane "Command Bar" to pick a pane)
 ///   --show-onboarding            open the welcome window
 ///   --check-updates              run a visible update check
 ///   --snapshot /path/to/dir      after a moment, save each visible Ultima window as a PNG
