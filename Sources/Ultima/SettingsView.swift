@@ -59,7 +59,8 @@ struct SettingsView: View {
                                                  snippets: app.snippets, commands: app.customCommands)
                 case .island: IslandPane(island: app.island)
                 case .controls: ControlsPane(controls: app.island.controls, applyAccessibility: { app.applyAccessibilityFeatures() },
-                                             requestAccessibility: { app.requestAccessibility() })
+                                             requestAccessibility: { app.requestAccessibility() },
+                                             previewDevice: { app.island.previewDeviceAlert() })
                 case .fans: FansPane(fans: app.fans)
                 case .autoQuit: AutoQuitPane(manager: app.autoQuit, quitOnClose: app.quitOnClose) {
                     app.applyAccessibilityFeatures()

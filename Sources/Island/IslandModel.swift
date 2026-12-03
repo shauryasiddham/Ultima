@@ -51,6 +51,8 @@ public final class IslandModel: ObservableObject {
         public var action: (() -> Void)?
         /// A ring on the right (battery of a device that just connected, charge level), 0…1.
         public var ring: Double?
+        /// Device alerts: the icon lands with a bounce and sends out signal rings.
+        public var pulse = false
     }
 
     /// Ultima's own volume / brightness pop-up.
@@ -211,17 +213,21 @@ public final class IslandModel: ObservableObject {
 
     // MARK: Volume / brightness pop-up
 
+    /// Seconds the pop-up stays after the last change (Settings › Island › Pop-ups).
+    public var hudDuration: TimeInterval = 1.6
+
     public func showHUD(_ kind: HUD.Kind, value: Double, muted: Bool = false) {
         hudWork?.cancel()
         let new = HUD(kind: kind, value: value, muted: muted)
         if hud?.kind == kind {
-            withAnimation(.spring(response: 0.22, dampingFraction: 0.9)) { hud = new }
+            // Already showing: only the level moves (the bar glides), the island keeps its shape.
+            if hud != new { withAnimation(Motion.content) { hud = new } }
         } else {
             withAnimation(Motion.island) { hud = new }
         }
         let work = DispatchWorkItem { [weak self] in withAnimation(Motion.island) { self?.hud = nil } }
         hudWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + hudDuration, execute: work)
     }
 
     func refreshBattery() {
@@ -248,10 +254,12 @@ public final class IslandModel: ObservableObject {
     // MARK: Toasts
 
     public func showToast(symbol: String, tint: Color = Palette.accent, title: String, subtitle: String? = nil,
-                          actionTitle: String? = nil, duration: TimeInterval = 4, ring: Double? = nil, action: (() -> Void)? = nil) {
+                          actionTitle: String? = nil, duration: TimeInterval = 4, ring: Double? = nil, pulse: Bool = false,
+                          action: (() -> Void)? = nil) {
         toastWork?.cancel()
         withAnimation(Motion.island) {
-            toast = Toast(symbol: symbol, tint: tint, title: title, subtitle: subtitle, actionTitle: actionTitle, action: action, ring: ring)
+            toast = Toast(symbol: symbol, tint: tint, title: title, subtitle: subtitle, actionTitle: actionTitle, action: action,
+                          ring: ring, pulse: pulse)
         }
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
@@ -267,6 +275,14 @@ public final class IslandModel: ObservableObject {
             withAnimation(Motion.island) { self.toast = nil }
         }
     }
+
+    /// Fills in a battery ring that arrived after the toast appeared (only if that toast is still showing).
+    public func updateToast(_ id: UUID, ring: Double) {
+        guard toast?.id == id else { return }
+        withAnimation(Motion.content) { toast?.ring = ring }
+    }
+
+    public var currentToastID: UUID? { toast?.id }
 
     public func dismissToast() {
         withAnimation(Motion.island) { toast = nil }

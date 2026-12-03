@@ -36,6 +36,56 @@ public final class IslandAppearance: ObservableObject {
         Preset(name: "Graphite", start: 0x71717A, end: 0x18181B),
     ]
 
+    /// How the island moves when it opens, closes and changes shape.
+    public enum MotionStyle: String, CaseIterable, Identifiable {
+        case smooth, bouncy, snappy
+        public var id: String { rawValue }
+        public var title: String { rawValue.capitalized }
+        public var animation: Animation {
+            switch self {
+            case .smooth: return .spring(duration: 0.5, bounce: 0.16)
+            case .bouncy: return .spring(duration: 0.55, bounce: 0.32)
+            case .snappy: return .spring(duration: 0.32, bounce: 0.1)
+            }
+        }
+    }
+
+    /// The volume / brightness / keyboard-light pop-up.
+    public enum HUDStyle: String, CaseIterable, Identifiable {
+        case segments, bar, wings, slim, big
+        public var id: String { rawValue }
+        public var title: String {
+            switch self {
+            case .segments: return "Segments"
+            case .bar: return "Bar"
+            case .wings: return "Notch"
+            case .slim: return "Slim"
+            case .big: return "Big"
+            }
+        }
+        public var explanation: String {
+            switch self {
+            case .segments: return "Sixteen glowing steps, like Apple's."
+            case .bar: return "One smooth bar that glides."
+            case .wings: return "Stays notch-sized: icon on the left, a ring on the right."
+            case .slim: return "A thin glowing line under the notch."
+            case .big: return "A large number with a bar under it."
+            }
+        }
+    }
+
+    public enum HUDColor: String, CaseIterable, Identifiable {
+        case white, accent, vivid
+        public var id: String { rawValue }
+        public var title: String {
+            switch self {
+            case .white: return "White"
+            case .accent: return "Island colors"
+            case .vivid: return "Per control"
+            }
+        }
+    }
+
     private let defaults = UserDefaults.standard
 
     @Published public var style: Style { didSet { defaults.set(style.rawValue, forKey: "islandStyle") } }
@@ -50,6 +100,25 @@ public final class IslandAppearance: ObservableObject {
     /// Seconds the pointer rests on the notch before the island opens, and after leaving before it closes.
     @Published public var openDelay: Double { didSet { defaults.set(openDelay, forKey: "islandOpenDelay") } }
     @Published public var closeDelay: Double { didSet { defaults.set(closeDelay, forKey: "islandCloseDelay") } }
+    @Published public var motion: MotionStyle { didSet { defaults.set(motion.rawValue, forKey: "islandMotion"); Motion.island = motion.animation } }
+
+    /// Size: points added to (or taken from) the closed island around the camera, and the open island's size.
+    @Published public var notchWidth: Double { didSet { defaults.set(notchWidth, forKey: "islandNotchWidth") } }
+    @Published public var notchHeight: Double { didSet { defaults.set(notchHeight, forKey: "islandNotchHeight") } }
+    @Published public var openWidth: Double { didSet { defaults.set(openWidth, forKey: "islandOpenWidth") } }
+    /// Extra height for the open island's main cards (music, temperatures).
+    @Published public var openHeight: Double { didSet { defaults.set(openHeight, forKey: "islandOpenHeight") } }
+    public static let notchWidthRange: ClosedRange<Double> = -20...80
+    public static let notchHeightRange: ClosedRange<Double> = -6...16
+    public static let openWidthRange: ClosedRange<Double> = 520...800
+    public static let openHeightRange: ClosedRange<Double> = 0...60
+
+    /// Pop-ups for volume, brightness and the keyboard light.
+    @Published public var hudStyle: HUDStyle { didSet { defaults.set(hudStyle.rawValue, forKey: "islandHUDStyle") } }
+    @Published public var hudColor: HUDColor { didSet { defaults.set(hudColor.rawValue, forKey: "islandHUDColor") } }
+    @Published public var hudShowsPercent: Bool { didSet { defaults.set(hudShowsPercent, forKey: "islandHUDPercent") } }
+    /// Seconds the pop-up stays after the last key press.
+    @Published public var hudDuration: Double { didSet { defaults.set(hudDuration, forKey: "islandHUDDuration") } }
 
     public init() {
         let d = UserDefaults.standard
@@ -62,6 +131,29 @@ public final class IslandAppearance: ObservableObject {
         showQuickActions = d.object(forKey: "islandShowQuick") as? Bool ?? true
         openDelay = d.object(forKey: "islandOpenDelay") as? Double ?? 0.15
         closeDelay = d.object(forKey: "islandCloseDelay") as? Double ?? 0.3
+        motion = MotionStyle(rawValue: d.string(forKey: "islandMotion") ?? "") ?? .smooth
+        notchWidth = d.object(forKey: "islandNotchWidth") as? Double ?? 0
+        notchHeight = d.object(forKey: "islandNotchHeight") as? Double ?? 0
+        openWidth = d.object(forKey: "islandOpenWidth") as? Double ?? 600
+        openHeight = d.object(forKey: "islandOpenHeight") as? Double ?? 0
+        hudStyle = HUDStyle(rawValue: d.string(forKey: "islandHUDStyle") ?? "") ?? .segments
+        hudColor = HUDColor(rawValue: d.string(forKey: "islandHUDColor") ?? "") ?? .vivid
+        hudShowsPercent = d.object(forKey: "islandHUDPercent") as? Bool ?? true
+        hudDuration = d.object(forKey: "islandHUDDuration") as? Double ?? 1.6
+        Motion.island = motion.animation
+    }
+
+    /// The notch outline with the size adjustments applied (screens with a real notch only).
+    public func adjusted(_ g: NotchGeometry) -> NotchGeometry {
+        guard g.hasNotch else { return g }
+        var a = g
+        a.width = max(80, g.width + CGFloat(notchWidth))
+        a.height = max(20, g.height + CGFloat(notchHeight))
+        return a
+    }
+
+    public func resetSize() {
+        notchWidth = 0; notchHeight = 0; openWidth = 600; openHeight = 0
     }
 
     public var startColor: Color { Self.color(start) }

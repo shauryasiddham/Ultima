@@ -25,7 +25,7 @@ public struct NotchGeometry: Equatable {
 }
 
 final class IslandPanel: NSPanel {
-    static let size = NSSize(width: 720, height: 660)
+    static let size = NSSize(width: 880, height: 720)
 
     init() {
         super.init(contentRect: NSRect(origin: .zero, size: Self.size),
@@ -88,6 +88,7 @@ public final class IslandController {
             guard let self else { return }
             for p in self.panels { p.panel.ignoresMouseEvents = !(cleaning || self.model.expanded) }
         }.store(in: &cancellables)
+        appearance.$hudDuration.sink { [weak model] in model?.hudDuration = $0 }.store(in: &cancellables)
         model.collapse = { [weak self] in
             self?.holdClosed = true
             self?.setExpanded(false)
@@ -161,6 +162,14 @@ public final class IslandController {
         controls.deviceAlerts ? devices.start() : devices.stop()
     }
 
+    /// Settings previews.
+    public func previewDeviceAlert() { devices.preview() }
+
+    public func previewHUD() {
+        controls.refresh()
+        model.showHUD(.volume, value: controls.muted ? 0 : controls.volume, muted: controls.muted)
+    }
+
     // MARK: Panels
 
     private func rebuild() {
@@ -176,7 +185,7 @@ public final class IslandController {
         for screen in screens {
             let geometry = NotchGeometry(screen: screen)
             let panel = IslandPanel()
-            let root = IslandView(model: model, appearance: appearance, controls: controls, geometry: geometry,
+            let root = IslandView(model: model, appearance: appearance, controls: controls, notch: geometry,
                                   control: { NowPlayingSource.send($0, to: $1) })
             let host = NSHostingView(rootView: root)
             host.frame = NSRect(origin: .zero, size: IslandPanel.size)

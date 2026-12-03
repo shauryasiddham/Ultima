@@ -97,4 +97,45 @@ final class FanPolicyTests: XCTestCase {
     func testStripANSI() {
         XCTAssertEqual(TextClean.stripANSI("\u{1B}[32mHello\u{1B}[0m\r"), "Hello")
     }
+
+    func testLevelStepNeverSticks() {
+        let step = 1.0 / 16
+        // Readbacks just below / above a grid point (what CoreAudio and DisplayServices really return).
+        XCTAssertEqual(LevelStep.next(from: 0.4375 - 0.00002, up: true, step: step), 0.5, accuracy: 1e-9)
+        XCTAssertEqual(LevelStep.next(from: 0.375 + 0.00003, up: false, step: step), 0.3125, accuracy: 1e-9)
+        XCTAssertEqual(LevelStep.next(from: 0.9375 + 0.0001, up: false, step: step), 0.875, accuracy: 1e-9)
+        XCTAssertEqual(LevelStep.next(from: 1.0, up: true, step: step), 1.0)
+        XCTAssertEqual(LevelStep.next(from: 0.0, up: false, step: step), 0.0)
+        // Off-grid values snap to the next grid point in the pressed direction.
+        XCTAssertEqual(LevelStep.next(from: 0.40, up: true, step: step), 0.4375, accuracy: 1e-9)
+        XCTAssertEqual(LevelStep.next(from: 0.40, up: false, step: step), 0.375, accuracy: 1e-9)
+        // Walk the whole range both ways with slightly-off readbacks: every press moves.
+        var v = 0.0
+        for i in 1...16 { v = LevelStep.next(from: v - 0.00004, up: true, step: step); XCTAssertEqual(v, Double(i) * step, accuracy: 1e-9) }
+        for i in (0..<16).reversed() { v = LevelStep.next(from: v + 0.00004, up: false, step: step); XCTAssertEqual(v, Double(i) * step, accuracy: 1e-9) }
+    }
+
+    func testDeviceIconsForRealDevices() {
+        XCTAssertEqual(DeviceIcon.kind(name: "Baseus Bass BP1 Pro", major: 0x04, minor: 0x01), .earbuds)
+        XCTAssertEqual(DeviceIcon.kind(name: "Dyson Ontrac", major: 0x04, minor: 0x01), .headphones)
+        XCTAssertEqual(DeviceIcon.kind(name: "BOOM 3", major: 0, minor: 0), .speaker)
+        XCTAssertEqual(DeviceIcon.kind(name: "Portable Devialet Speaker (Mania)", major: 0x04, minor: 0x05), .speaker)
+        XCTAssertEqual(DeviceIcon.kind(name: "SB ROAR SR20A", major: 0x04, minor: 0x07), .speaker)
+        XCTAssertEqual(DeviceIcon.kind(name: "MX Master 2S", major: 0x05, minor: 0x20), .mouse)
+        XCTAssertEqual(DeviceIcon.kind(name: "Unknown thing", major: 0x04, minor: 0x06), .headphones)
+        XCTAssertEqual(DeviceIcon.symbol(.earbuds, name: "Baseus Bass BP1 Pro"), "earbuds")
+        XCTAssertEqual(DeviceIcon.symbol(.headphones, name: "AirPods Max"), "airpodsmax")
+    }
+
+    func testBluetoothReportBattery() {
+        let json = """
+        {"SPBluetoothDataType":[{"device_connected":[
+          {"Dyson Ontrac":{"device_address":"44:6F:F8:6B:8C:A1","device_batteryLevelMain":"70%"}},
+          {"Baseus Bass BP1 Pro":{"device_address":"67:0A:DB:31:66:B8","device_batteryLevelLeft":"80%","device_batteryLevelRight":"60%","device_batteryLevelCase":"20%"}}
+        ]}]}
+        """.data(using: .utf8)!
+        XCTAssertEqual(BluetoothReport.battery(in: json, address: "44-6f-f8-6b-8c-a1"), 70)
+        XCTAssertEqual(BluetoothReport.battery(in: json, address: "67:0A:DB:31:66:B8"), 60)
+        XCTAssertNil(BluetoothReport.battery(in: json, address: "00:00:00:00:00:00"))
+    }
 }

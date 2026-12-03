@@ -102,6 +102,44 @@ struct IslandPane: View {
                 FormNote("Liquid Glass blurs whatever is behind the island (macOS 26 or later). The strip right next to the camera always stays black so the island blends into the notch.")
             }
             Section {
+                sizeSlider("Notch width", value: $appearance.notchWidth, range: IslandAppearance.notchWidthRange, signed: true)
+                sizeSlider("Notch height", value: $appearance.notchHeight, range: IslandAppearance.notchHeightRange, signed: true)
+                sizeSlider("Open width", value: $appearance.openWidth, range: IslandAppearance.openWidthRange, signed: false)
+                sizeSlider("Open height", value: $appearance.openHeight, range: IslandAppearance.openHeightRange, signed: true)
+                HStack {
+                    Button("Show me") { island.open() }
+                    Button("Reset size") { withAnimation(Motion.smooth) { appearance.resetSize() } }
+                }
+            } header: {
+                Text("Size")
+            } footer: {
+                FormNote("Notch width and height grow (or shrink) the black shape around the camera, which also sizes the pop-ups. Open width and height size the island when you hover over it; the music artwork grows with it.")
+            }
+            Section {
+                Picker("Style", selection: $appearance.hudStyle) {
+                    ForEach(IslandAppearance.HUDStyle.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                Text(appearance.hudStyle.explanation).font(Typography.caption).foregroundStyle(Palette.textSecondary)
+                Picker("Color", selection: $appearance.hudColor) {
+                    ForEach(IslandAppearance.HUDColor.allCases) { Text($0.title).tag($0) }
+                }
+                Toggle("Show the percentage", isOn: $appearance.hudShowsPercent)
+                    .disabled(appearance.hudStyle == .wings || appearance.hudStyle == .slim)
+                LabeledContent("Stays for") {
+                    HStack {
+                        Slider(value: $appearance.hudDuration, in: 0.8...4, step: 0.1)
+                        Text(String(format: "%.1f s", appearance.hudDuration)).monospacedDigit().frame(width: 52, alignment: .trailing)
+                    }
+                    .frame(maxWidth: 260)
+                }
+                Button("Preview") { island.previewHUD() }
+            } header: {
+                Text("Volume and brightness pop-ups")
+            } footer: {
+                FormNote("What the island shows when you press the volume, brightness or keyboard-light keys. Preview shows your current volume.")
+            }
+            Section {
                 Toggle("Show the island", isOn: $enabled)
                     .onChange(of: enabled) { _, v in island.enabled = v }
                 Toggle("Also show on displays without a notch", isOn: $allDisplays)
@@ -124,10 +162,14 @@ struct IslandPane: View {
                     }
                     .frame(maxWidth: 260)
                 }
+                Picker("Motion", selection: $appearance.motion) {
+                    ForEach(IslandAppearance.MotionStyle.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
             } header: {
                 Text("Timing")
             } footer: {
-                FormNote("How long the pointer rests on the notch before the island opens, and how long it waits after you move away before closing.")
+                FormNote("How long the pointer rests on the notch before the island opens, and how long it waits after you move away before closing. Motion: Smooth glides with a hint of spring, Bouncy springs more, Snappy is quickest.")
             }
             Section {
                 LabeledContent("Clock, battery and music") { Text("Always on").foregroundStyle(Palette.textSecondary) }
@@ -153,6 +195,17 @@ struct IslandPane: View {
 }
 
 extension IslandPane {
+    func sizeSlider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, signed: Bool) -> some View {
+        LabeledContent(title) {
+            HStack {
+                Slider(value: value, in: range, step: 1)
+                Text(signed && value.wrappedValue > 0 ? "+\(Int(value.wrappedValue)) pt" : "\(Int(value.wrappedValue)) pt")
+                    .monospacedDigit().frame(width: 52, alignment: .trailing)
+            }
+            .frame(maxWidth: 260)
+        }
+    }
+
     static func seconds(_ value: Double) -> String {
         value < 0.01 ? "Instant" : String(format: "%.2f s", value)
     }

@@ -259,3 +259,103 @@ public enum TextClean {
          .replacingOccurrences(of: "\r", with: "")
     }
 }
+
+/// One press of a volume / brightness / keyboard-light key: moves to the next step on a fixed grid.
+/// Hardware reads back slightly different numbers than it was given (0.4375 can come back as 0.43749),
+/// so a value within a fifth of a step from a grid point counts as on that point. Without this,
+/// rounding down then adding a step could land on the same level forever.
+public enum LevelStep {
+    public static func next(from current: Double, up: Bool, step: Double) -> Double {
+        guard step > 0 else { return current }
+        let x = min(1, max(0, current)) / step
+        let nearest = x.rounded()
+        let base = abs(x - nearest) < 0.2 ? nearest : (up ? x.rounded(.down) : x.rounded(.up))
+        return min(1, max(0, (base + (up ? 1 : -1)) * step))
+    }
+}
+
+/// Reads macOS's Bluetooth report (`system_profiler -json SPBluetoothDataType`). macOS fills in battery
+/// levels there for many non-Apple headphones (through the hands-free profile), which IOBluetooth doesn't expose.
+public enum BluetoothReport {
+    /// Battery percent of the connected device with this address: the main level, or the lower earbud.
+    public static func battery(in json: Data, address: String) -> Int? {
+        guard let root = try? JSONSerialization.jsonObject(with: json) as? [String: Any],
+              let sections = root["SPBluetoothDataType"] as? [[String: Any]] else { return nil }
+        let wanted = normalize(address)
+        for section in sections {
+            for entry in section["device_connected"] as? [[String: Any]] ?? [] {
+                for (_, value) in entry {
+                    guard let d = value as? [String: Any], normalize(d["device_address"] as? String ?? "") == wanted else { continue }
+                    func level(_ key: String) -> Int? {
+                        guard let s = d[key] as? String, let n = Int(s.filter(\.isNumber)), n > 0, n <= 100 else { return nil }
+                        return n
+                    }
+                    if let main = level("device_batteryLevelMain") ?? level("device_batteryLevel") { return main }
+                    let buds = [level("device_batteryLevelLeft"), level("device_batteryLevelRight")].compactMap { $0 }
+                    if let low = buds.min() { return low }
+                    return d.keys.filter { $0.hasPrefix("device_batteryLevel") && !$0.hasSuffix("Case") }.compactMap(level).min()
+                }
+            }
+        }
+        return nil
+    }
+
+    static func normalize(_ address: String) -> String {
+        address.uppercased().filter { $0.isHexDigit }
+    }
+}
+
+/// Picks an icon for a Bluetooth device from its name and class, so earbuds, headphones, speakers
+/// and mice each get their own picture (not just AirPods).
+public enum DeviceIcon {
+    public enum Kind: Equatable, Sendable { case earbuds, headphones, speaker, keyboard, mouse, trackpad, controller, phone, watch, generic }
+
+    /// `major`/`minor` are the Bluetooth class-of-device numbers (0 when unknown).
+    public static func kind(name: String, major: UInt32, minor: UInt32) -> Kind {
+        let n = name.lowercased()
+        let has: ([String]) -> Bool = { words in words.contains { n.contains($0) } }
+        if has(["airpods max", "ontrac", "headphone", "wh-1000", "qc45", "qc35", "quietcomfort ultra headphones", "momentum", "studio", "solo", "zone vibe"]) { return .headphones }
+        if has(["airpods", "buds", "bud ", "earbud", "pods", "bp1", "wf-1000", "earfun", "soundcore liberty", "jabra elite", "pixel buds", "freebuds", "tws"]) { return .earbuds }
+        if has(["speaker", "boom", "roar", "devialet", "soundlink", "jbl", "flip", "charge", "megaboom", "homepod", "sonos", "marshall"]) { return .speaker }
+        if has(["keyboard", "keys", "mx keys"]) { return .keyboard }
+        if has(["trackpad"]) { return .trackpad }
+        if has(["mouse", "mx master", "mx anywhere", "mx ergo"]) { return .mouse }
+        if has(["controller", "dualsense", "dualshock", "xbox", "joy-con", "8bitdo"]) { return .controller }
+        if has(["watch"]) { return .watch }
+        if has(["iphone", "pixel", "galaxy"]) { return .phone }
+        switch major {
+        case 0x04:   // audio/video
+            switch minor {
+            case 0x01, 0x02: return .earbuds        // wearable headset, hands-free
+            case 0x06: return .headphones
+            case 0x05, 0x07, 0x08: return .speaker  // loudspeaker, portable audio, car audio
+            default: return .headphones
+            }
+        case 0x05:   // peripheral: bit 0x10 keyboard, 0x20 pointing
+            return minor & 0x10 != 0 ? .keyboard : .mouse
+        case 0x02: return .phone
+        case 0x07: return .watch
+        default: return .generic
+        }
+    }
+
+    public static func symbol(_ kind: Kind, name: String = "") -> String {
+        let n = name.lowercased()
+        if n.contains("airpods max") { return "airpodsmax" }
+        if n.contains("airpods pro") { return "airpodspro" }
+        if n.contains("airpods") { return "airpods" }
+        if n.contains("beats") { return "beats.headphones" }
+        switch kind {
+        case .earbuds: return "earbuds"
+        case .headphones: return "headphones"
+        case .speaker: return "hifispeaker.fill"
+        case .keyboard: return "keyboard.fill"
+        case .mouse: return "computermouse.fill"
+        case .trackpad: return "rectangle.and.hand.point.up.left.fill"
+        case .controller: return "gamecontroller.fill"
+        case .phone: return "iphone"
+        case .watch: return "applewatch"
+        case .generic: return "dot.radiowaves.left.and.right"
+        }
+    }
+}

@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import SystemKit
 import DesignSystem
+import UltimaCore
 
 /// Volume, brightness, keyboard light, microphone and system switches shown in the island,
 /// plus the speed test, cleaning mode and "Bluetooth off while asleep". Saved choices live in UserDefaults.
@@ -45,6 +46,9 @@ public final class SystemControls: ObservableObject {
     private var blocker = KeyboardBlocker()
     private var cleaningWork: DispatchWorkItem?
     private var lastKeyChange = Date.distantPast
+    /// The last level Ultima set for each control. Hardware reads back a slightly different number, and the
+    /// display fades to a new brightness over a moment, so a fresh key press continues from this instead.
+    private var lastSet: [IslandModel.HUD.Kind: (value: Double, at: Date)] = [:]
     private var speedProcess: Process?
     private var observers: [NSObjectProtocol] = []
 
@@ -109,6 +113,7 @@ public final class SystemControls: ObservableObject {
         lastKeyChange = Date()
         let v = min(1, max(0, value))
         guard SoundControl.setVolume(v) else { volumeAvailable = false; return }
+        lastSet[.volume] = (v, Date())
         volume = v
         muted = v == 0
         if hud { model?.showHUD(.volume, value: v, muted: muted) }
@@ -119,9 +124,8 @@ public final class SystemControls: ObservableObject {
     public func stepVolume(up: Bool, fine: Bool) -> Bool {
         guard SoundControl.canSetVolume else { return false }
         let step = fine ? 1.0 / 64 : 1.0 / 16
-        let current = muted ? 0 : (SoundControl.volume() ?? volume)
-        let target = up ? ((current / step).rounded(.down) + 1) * step : ((current / step).rounded(.up) - 1) * step
-        setVolume(target, hud: true)
+        let current = muted ? 0 : remembered(.volume, SoundControl.volume() ?? volume)
+        setVolume(LevelStep.next(from: current, up: up, step: step), hud: true)
         return true
     }
 
@@ -140,38 +144,46 @@ public final class SystemControls: ObservableObject {
     public func setBrightness(_ value: Double, hud: Bool = false) {
         let v = min(1, max(0, value))
         guard DisplayBrightness.set(v) else { return }
+        lastSet[.brightness] = (v, Date())
         brightness = v
         if hud { model?.showHUD(.brightness, value: v) }
     }
 
     @discardableResult
     public func stepBrightness(up: Bool, fine: Bool) -> Bool {
-        guard DisplayBrightness.builtInIsActive, let current = DisplayBrightness.get() else { return false }
+        guard DisplayBrightness.builtInIsActive, let read = DisplayBrightness.get() else { return false }
         let step = fine ? 1.0 / 64 : 1.0 / 16
-        let target = up ? ((current / step).rounded(.down) + 1) * step : ((current / step).rounded(.up) - 1) * step
-        setBrightness(target, hud: true)
+        setBrightness(LevelStep.next(from: remembered(.brightness, read), up: up, step: step), hud: true)
         return true
     }
 
     public func setKeyboard(_ value: Double, hud: Bool = false) {
         let v = min(1, max(0, value))
         guard KeyboardBacklight.set(v) else { return }
+        lastSet[.keyboard] = (v, Date())
         keyboard = v
         if hud { model?.showHUD(.keyboard, value: v) }
     }
 
     @discardableResult
     public func stepKeyboard(up: Bool?, fine: Bool) -> Bool {
-        guard let current = KeyboardBacklight.get() else { return false }
+        guard let read = KeyboardBacklight.get() else { return false }
+        let current = remembered(.keyboard, read)
         let step = fine ? 1.0 / 64 : 1.0 / 16
         let target: Double
         switch up {
-        case true?: target = ((current / step).rounded(.down) + 1) * step
-        case false?: target = ((current / step).rounded(.up) - 1) * step
+        case let up?: target = LevelStep.next(from: current, up: up, step: step)
         case nil: target = current > 0 ? 0 : 0.5
         }
         setKeyboard(target, hud: true)
         return true
+    }
+
+    /// What a key press should continue from: Ultima's own last level if it was set recently and the
+    /// hardware still agrees roughly (nobody else changed it since), otherwise what the hardware reports.
+    private func remembered(_ kind: IslandModel.HUD.Kind, _ read: Double) -> Double {
+        guard let last = lastSet[kind], Date().timeIntervalSince(last.at) < 4, abs(last.value - read) < 0.1 else { return read }
+        return last.value
     }
 
     // MARK: Switches

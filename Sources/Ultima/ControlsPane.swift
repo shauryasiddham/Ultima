@@ -9,6 +9,7 @@ struct ControlsPane: View {
     @ObservedObject var controls: SystemControls
     let applyAccessibility: () -> Void
     let requestAccessibility: () -> Void
+    var previewDevice: () -> Void = {}
     @State private var trusted = AXIsProcessTrusted()
     private let check = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
 
@@ -56,10 +57,13 @@ struct ControlsPane: View {
             Section {
                 Toggle("Turn Bluetooth off while my Mac sleeps", isOn: $controls.bluetoothOffWhileAsleep)
                 Toggle("Animate devices connecting, charging and drives", isOn: $controls.deviceAlerts)
+                if controls.deviceAlerts {
+                    Button("Preview with my headphones") { previewDevice() }
+                }
             } header: {
                 Text("Bluetooth and devices")
             } footer: {
-                FormNote("Bluetooth comes back on as soon as your Mac wakes (a Bluetooth keyboard or mouse can't wake it while it sleeps). Connection alerts show AirPods and other devices with their battery level when they report it; macOS asks once for Bluetooth access.")
+                FormNote("Bluetooth comes back on as soon as your Mac wakes (a Bluetooth keyboard or mouse can't wake it while it sleeps). Connection alerts show headphones, earbuds, speakers and mice with their own icon, and the battery level when the device reports it to macOS. macOS asks once for Bluetooth access.")
             }
         }
         .onReceive(check) { _ in

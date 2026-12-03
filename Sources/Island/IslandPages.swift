@@ -8,32 +8,123 @@ import DesignSystem
 
 struct HUDRow: View {
     let hud: IslandModel.HUD
-    let appearance: IslandAppearance
+    @ObservedObject var appearance: IslandAppearance
+    /// Width of the camera housing (the "Notch" style puts its content either side of it).
+    let notchWidth: CGFloat
 
     private static let segments = 16
 
+    /// Extra height below the notch for each style (the island's size uses this too).
+    static func height(_ style: IslandAppearance.HUDStyle) -> CGFloat {
+        switch style {
+        case .segments, .bar: return 42
+        case .wings: return 0
+        case .slim: return 14
+        case .big: return 66
+        }
+    }
+
     var body: some View {
-        HStack(spacing: 12) {
-            icon
-                .font(.system(size: 17, weight: .semibold))
-                .frame(width: 26)
+        Group {
             if hud.kind == .mic {
-                Text(hud.muted ? "Microphone off" : "Microphone on")
-                    .font(.system(size: 13, weight: .semibold))
-                Spacer(minLength: 0)
-                Circle().fill(hud.muted ? Color.red : Color.green).frame(width: 8, height: 8)
-                    .shadow(color: hud.muted ? .red : .green, radius: 4)
+                micRow
             } else {
-                bar
-                Text("\(Int((hud.value * 100).rounded()))%")
-                    .font(.system(size: 13, weight: .semibold).monospacedDigit())
-                    .contentTransition(.numericText(value: hud.value))
-                    .frame(width: 42, alignment: .trailing)
+                switch appearance.hudStyle {
+                case .segments: row { segmentBar }
+                case .bar: row { smoothBar(height: 7) }
+                case .wings: wings
+                case .slim: slim
+                case .big: big
+                }
             }
         }
         .foregroundStyle(.white)
+    }
+
+    // MARK: Styles
+
+    private func row<Bar: View>(@ViewBuilder _ bar: () -> Bar) -> some View {
+        HStack(spacing: 12) {
+            icon.font(.system(size: 17, weight: .semibold)).frame(width: 26)
+            bar()
+            if appearance.hudShowsPercent { percent(size: 13).frame(width: 42, alignment: .trailing) }
+        }
         .padding(.horizontal, 20)
         .frame(height: 40)
+    }
+
+    private var micRow: some View {
+        HStack(spacing: 12) {
+            icon.font(.system(size: 17, weight: .semibold)).frame(width: 26)
+            Text(hud.muted ? "Microphone off" : "Microphone on").font(.system(size: 13, weight: .semibold))
+            Spacer(minLength: 0)
+            Circle().fill(hud.muted ? Color.red : Color.green).frame(width: 8, height: 8)
+                .shadow(color: hud.muted ? .red : .green, radius: 4)
+        }
+        .padding(.horizontal, 20)
+        .frame(height: 40)
+    }
+
+    /// Notch-sized: icon on the left wing, a filling ring (or the number) on the right.
+    private var wings: some View {
+        HStack(spacing: 0) {
+            icon.font(.system(size: 13, weight: .semibold))
+                .frame(width: IslandView.Layout.wing - 8, alignment: .leading)
+            Spacer(minLength: notchWidth)
+            ZStack {
+                Circle().stroke(Color.white.opacity(0.16), lineWidth: 2.6)
+                Circle().trim(from: 0, to: max(0.001, shown))
+                    .stroke(fill, style: StrokeStyle(lineWidth: 2.6, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .shadow(color: glow, radius: 3)
+            }
+            .frame(width: 17, height: 17)
+            .animation(Motion.content, value: shown)
+            .frame(width: IslandView.Layout.wing - 8, alignment: .trailing)
+        }
+        .padding(.horizontal, 12 + IslandView.Layout.compactShoulder)
+    }
+
+    /// A thin glowing line under the notch.
+    private var slim: some View {
+        smoothBar(height: 4)
+            .padding(.horizontal, 22)
+            .frame(height: 12)
+    }
+
+    private var big: some View {
+        VStack(spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                icon.font(.system(size: 20, weight: .semibold))
+                Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white.opacity(0.7))
+                Spacer(minLength: 0)
+                percent(size: 28)
+            }
+            smoothBar(height: 6)
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 4)
+        .frame(height: 62)
+    }
+
+    // MARK: Pieces
+
+    private var shown: Double { hud.muted ? 0 : hud.value }
+
+    private var title: String {
+        switch hud.kind {
+        case .volume: return hud.muted ? "Muted" : "Volume"
+        case .brightness: return "Brightness"
+        case .keyboard: return "Keyboard light"
+        case .mic: return "Microphone"
+        }
+    }
+
+    private func percent(size: CGFloat) -> some View {
+        Text(hud.muted ? "Off" : "\(Int((hud.value * 100).rounded()))%")
+            .font(.system(size: size, weight: .semibold, design: size > 20 ? .rounded : .default).monospacedDigit())
+            .contentTransition(.numericText(value: hud.value))
+            .animation(Motion.content, value: hud.value)
     }
 
     @ViewBuilder private var icon: some View {
@@ -41,12 +132,14 @@ struct HUDRow: View {
         case .volume:
             Image(systemName: hud.muted || hud.value == 0 ? "speaker.slash.fill" : "speaker.wave.3.fill", variableValue: hud.value)
                 .contentTransition(.symbolEffect(.replace))
+                .foregroundStyle(appearance.hudColor == .white ? AnyShapeStyle(Color.white) : AnyShapeStyle(fill))
         case .brightness:
             Image(systemName: hud.value < 0.5 ? "sun.min.fill" : "sun.max.fill")
-                .foregroundStyle(.yellow)
+                .foregroundStyle(appearance.hudColor == .white ? AnyShapeStyle(Color.white) : AnyShapeStyle(fill))
                 .contentTransition(.symbolEffect(.replace))
         case .keyboard:
             Image(systemName: hud.value < 0.5 ? "light.min" : "light.max")
+                .foregroundStyle(appearance.hudColor == .white ? AnyShapeStyle(Color.white) : AnyShapeStyle(fill))
                 .contentTransition(.symbolEffect(.replace))
         case .mic:
             Image(systemName: hud.muted ? "mic.slash.fill" : "mic.fill")
@@ -55,8 +148,8 @@ struct HUDRow: View {
         }
     }
 
-    private var bar: some View {
-        let lit = Int((hud.value * Double(Self.segments)).rounded())
+    private var segmentBar: some View {
+        let lit = Int((shown * Double(Self.segments)).rounded())
         return HStack(spacing: 3) {
             ForEach(0..<Self.segments, id: \.self) { i in
                 Capsule()
@@ -66,17 +159,51 @@ struct HUDRow: View {
             }
         }
         .frame(height: 14)
-        .animation(.spring(response: 0.25, dampingFraction: 0.8), value: lit)
+        .animation(Motion.content, value: lit)
+    }
+
+    /// A bar that glides to its new length (never jumps), with a soft glow at its tip.
+    private func smoothBar(height: CGFloat) -> some View {
+        GeometryReader { g in
+            let w = max(height, g.size.width * shown)
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.14))
+                Capsule().fill(fill)
+                    .frame(width: w)
+                    .shadow(color: glow, radius: height)
+            }
+            .animation(Motion.content, value: shown)
+        }
+        .frame(height: height)
     }
 
     private var fill: LinearGradient {
-        switch hud.kind {
-        case .brightness: return LinearGradient(colors: [.yellow, .orange], startPoint: .bottom, endPoint: .top)
-        default: return LinearGradient(colors: [.white, .white.opacity(0.85)], startPoint: .bottom, endPoint: .top)
+        switch appearance.hudColor {
+        case .white:
+            return LinearGradient(colors: [.white.opacity(0.85), .white], startPoint: .leading, endPoint: .trailing)
+        case .accent:
+            return LinearGradient(colors: [appearance.startColor, appearance.endColor], startPoint: .leading, endPoint: .trailing)
+        case .vivid:
+            switch hud.kind {
+            case .brightness: return LinearGradient(colors: [.orange, .yellow], startPoint: .leading, endPoint: .trailing)
+            case .keyboard: return LinearGradient(colors: [.blue, .cyan], startPoint: .leading, endPoint: .trailing)
+            default: return LinearGradient(colors: [Color(red: 0.55, green: 0.75, blue: 1), .white], startPoint: .leading, endPoint: .trailing)
+            }
         }
     }
 
-    private var glow: Color { hud.kind == .brightness ? .yellow.opacity(0.6) : .white.opacity(0.45) }
+    private var glow: Color {
+        switch appearance.hudColor {
+        case .white: return .white.opacity(0.45)
+        case .accent: return appearance.startColor.opacity(0.7)
+        case .vivid:
+            switch hud.kind {
+            case .brightness: return .yellow.opacity(0.6)
+            case .keyboard: return .cyan.opacity(0.6)
+            default: return .white.opacity(0.5)
+            }
+        }
+    }
 }
 
 // MARK: - Cleaning mode (closed island)

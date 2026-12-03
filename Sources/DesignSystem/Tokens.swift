@@ -107,8 +107,10 @@ public enum Motion {
     public static let snappy = Animation.spring(response: 0.26, dampingFraction: 0.86)
     /// Panels appearing, layout changes.
     public static let smooth = Animation.spring(response: 0.36, dampingFraction: 0.9)
-    /// The Dynamic Island: lively but never wobbly.
-    public static let island = Animation.spring(response: 0.42, dampingFraction: 0.76)
+    /// The Dynamic Island's morph. Settings › Island › Motion swaps it (smooth, bouncy or snappy).
+    public static var island = Animation.spring(duration: 0.5, bounce: 0.16)
+    /// Content inside the island (sliders, numbers, rows): quick and never bouncy.
+    public static let content = Animation.spring(duration: 0.32, bounce: 0)
     /// Fades for content swaps.
     public static let fade = Animation.easeOut(duration: 0.14)
 

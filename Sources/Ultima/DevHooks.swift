@@ -15,6 +15,7 @@ import Island
 ///   --expand-island              open the island as if hovered
 ///   --island-page NAME           home, controls, apps or camera (with --expand-island)
 ///   --hud KIND                   show the pop-up: volume, brightness, keyboard or mic
+///   --hud-style STYLE            pop-up style for --hud: segments, bar, wings, slim, big (saved)
 ///   --device-demo                show a "device connected" alert with a battery ring
 ///   --cleaning-demo              show the cleaning-mode banner (does NOT block the keyboard)
 ///   --ask "question"             open the command bar and ask the AI (Tab)
@@ -74,6 +75,9 @@ enum DevHooks {
             }
             delay += 1.2
         }
+        if let style = value("--hud-style").flatMap(IslandAppearance.HUDStyle.init(rawValue:)) {
+            app.island.appearance.hudStyle = style   // saved like a Settings change; scripts reset it afterwards
+        }
         if let kind = value("--hud") {
             let k: IslandModel.HUD.Kind = ["brightness": .brightness, "keyboard": .keyboard, "mic": .mic][kind] ?? .volume
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { app.island.model.showHUD(k, value: 0.62, muted: k == .mic) }
@@ -81,7 +85,8 @@ enum DevHooks {
         }
         if args.contains("--device-demo") {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-                app.island.model.showToast(symbol: "airpodspro", tint: .blue, title: "AirPods Pro", subtitle: "Connected", duration: 6, ring: 0.8)
+                app.island.model.showToast(symbol: "headphones", tint: Color(red: 0.45, green: 0.7, blue: 1), title: "Dyson Ontrac",
+                                           subtitle: "Connected", duration: 6, ring: 0.7, pulse: true)
             }
             delay += 1.6
         }

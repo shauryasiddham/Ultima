@@ -49,7 +49,9 @@ struct IslandView: View {
     @ObservedObject var model: IslandModel
     @ObservedObject var appearance: IslandAppearance
     @ObservedObject var controls: SystemControls
-    let geometry: NotchGeometry
+    /// The real camera housing; `geometry` is it with the size adjustments from Settings.
+    let notch: NotchGeometry
+    var geometry: NotchGeometry { appearance.adjusted(notch) }
     let control: (NowPlayingSource.Command, IslandModel.NowPlaying.Player) -> Void
 
     enum Layout {
@@ -78,16 +80,23 @@ struct IslandView: View {
     static func headerHeight(_ g: NotchGeometry) -> CGFloat { max(g.height, 30) }
 
     /// The island's current size; also used by the controller for hover hit-testing.
-    static func size(for m: IslandModel, appearance a: IslandAppearance, geometry g: NotchGeometry) -> CGSize {
+    static func size(for m: IslandModel, appearance a: IslandAppearance, geometry raw: NotchGeometry) -> CGSize {
+        let g = a.adjusted(raw)
         let base = max(g.width, g.hasNotch ? 0 : 150)
         if m.expanded {
-            return CGSize(width: max(Layout.expandedWidth, g.width + 320), height: expandedHeight(m, a, g))
+            return CGSize(width: max(CGFloat(a.openWidth), g.width + 320), height: expandedHeight(m, a, g))
         }
         if m.cleaning != nil {
             return CGSize(width: max(base + 300, 460), height: g.height + Layout.cleaning)
         }
-        if m.hud != nil {
-            return CGSize(width: max(base + 220, 400), height: g.height + Layout.hud)
+        if let hud = m.hud {
+            let style = hud.kind == .mic ? .segments : a.hudStyle
+            switch style {
+            case .wings: return CGSize(width: base + 2 * (Layout.wing + Layout.compactShoulder), height: g.height)
+            case .slim: return CGSize(width: max(base + 160, 320), height: g.height + HUDRow.height(.slim))
+            case .big: return CGSize(width: max(base + 240, 420), height: g.height + HUDRow.height(.big))
+            default: return CGSize(width: max(base + 220, 400), height: g.height + Layout.hud)
+            }
         }
         if m.toast != nil {
             return CGSize(width: max(base + 260, 400), height: g.height + 58)
@@ -105,7 +114,7 @@ struct IslandView: View {
         if m.toast != nil { add(Layout.toast) }
         switch m.page {
         case .home:
-            add(Layout.main)
+            add(Layout.main + CGFloat(a.openHeight))
             if a.showQuickActions { add(Layout.quick) }
             if m.answer != nil { add(Layout.answer) }
             for _ in m.timers { add(Layout.row) }
@@ -119,7 +128,7 @@ struct IslandView: View {
         case .camera:
             add(Layout.camera)
         }
-        return min(h + Layout.bottom, 560)
+        return min(h + Layout.bottom, 620)
     }
 
     private var visible: Bool { geometry.hasNotch || model.hasAnything || model.expanded }
@@ -127,8 +136,10 @@ struct IslandView: View {
     var body: some View {
         let size = Self.size(for: model, appearance: appearance, geometry: geometry)
         let open = model.expanded
-        let toast = !open && (model.toast != nil || model.hud != nil || model.cleaning != nil)
-        let radius: CGFloat = open ? 30 : (toast ? 22 : 13)
+        let notchHUD = model.hud.map { $0.kind != .mic && appearance.hudStyle == .wings } ?? false
+        let toast = !open && (model.toast != nil || (model.hud != nil && !notchHUD) || model.cleaning != nil)
+        let slim = !open && model.toast == nil && model.cleaning == nil && model.hud != nil && appearance.hudStyle == .slim && model.hud?.kind != .mic
+        let radius: CGFloat = open ? 30 : (slim ? 14 : (toast ? 22 : 13))
         let shoulder: CGFloat = open ? Layout.openShoulder : (toast ? 10 : Layout.compactShoulder)
         VStack(spacing: 0) {
             ZStack(alignment: .top) {
@@ -138,25 +149,31 @@ struct IslandView: View {
                     if open {
                         expandedContent
                             .padding(.horizontal, Layout.openShoulder + 12)
-                            .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+                            .transition(.islandContent(scale: 0.96))
                     } else if let c = model.cleaning {
                         CleaningRow(cleaning: c, now: model.now, controls: controls, appearance: appearance)
                             .padding(.top, geometry.height + 3)
-                            .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .top)))
+                            .transition(.islandContent(scale: 0.94))
                     } else if let h = model.hud {
-                        HUDRow(hud: h, appearance: appearance)
-                            .padding(.top, geometry.height + 1)
-                            .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .top)))
+                        if notchHUD {
+                            HUDRow(hud: h, appearance: appearance, notchWidth: geometry.width)
+                                .frame(height: geometry.height)
+                                .transition(.islandContent(scale: 0.9))
+                        } else {
+                            HUDRow(hud: h, appearance: appearance, notchWidth: geometry.width)
+                                .padding(.top, geometry.height + 1)
+                                .transition(.islandContent(scale: 0.9))
+                        }
                     } else if let t = model.toast {
                         toastRow(t)
                             .padding(.top, geometry.height + 6)
                             .padding(.horizontal, 26)
-                            .transition(.opacity)
+                            .transition(.islandContent(scale: 0.92))
                     } else {
                         compactContent
                             .frame(height: geometry.height)
                             .padding(.horizontal, Layout.compactShoulder)
-                            .transition(.opacity)
+                            .transition(.islandContent(scale: 0.98))
                     }
                 }
                 .frame(width: size.width, height: size.height, alignment: .top)
@@ -238,11 +255,7 @@ struct IslandView: View {
 
     private func toastRow(_ t: IslandModel.Toast) -> some View {
         HStack(spacing: Space.m) {
-            Image(systemName: t.symbol)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(t.tint)
-                .frame(width: 32, height: 32)
-                .background(Circle().fill(t.tint.opacity(0.18)))
+            ToastIcon(symbol: t.symbol, tint: t.tint, pulse: t.pulse)
             VStack(alignment: .leading, spacing: 1) {
                 Text(t.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                 if let s = t.subtitle {
@@ -278,7 +291,7 @@ struct IslandView: View {
                 case .camera: CameraPage()
                 }
             }
-            .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.96, anchor: .top)), removal: .opacity))
+            .transition(.asymmetric(insertion: .islandContent(scale: 0.96), removal: .opacity.animation(Motion.fade)))
             Spacer(minLength: 0)
         }
         .padding(.bottom, Layout.bottom)
@@ -291,7 +304,7 @@ struct IslandView: View {
                 mediaCard
                 if appearance.showSystem { systemCard.frame(width: 212) }
             }
-            .frame(height: Layout.main)
+            .frame(height: Layout.main + CGFloat(appearance.openHeight))
             if appearance.showQuickActions { quickRow.frame(height: Layout.quick) }
             if let answer = model.answer {
                 AnswerCard(service: answer, accent: appearance.gradient) { model.dismissAnswer() }
@@ -349,7 +362,7 @@ struct IslandView: View {
         Group {
             if let np = model.nowPlaying {
                 HStack(spacing: 12) {
-                    artwork(np.artwork, size: 84, radius: 16)
+                    artwork(np.artwork, size: 84 + CGFloat(appearance.openHeight), radius: 16)
                         .shadow(color: .black.opacity(0.35), radius: 8, y: 4)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(np.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
@@ -370,7 +383,7 @@ struct IslandView: View {
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
                         .fill(appearance.gradient.opacity(0.55))
                         .overlay(Image(systemName: "music.note").font(.system(size: 30, weight: .semibold)).foregroundStyle(.white.opacity(0.9)))
-                        .frame(width: 84, height: 84)
+                        .frame(width: 84 + CGFloat(appearance.openHeight), height: 84 + CGFloat(appearance.openHeight))
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Nothing playing").font(.system(size: 14, weight: .semibold))
                         Text("Music and Spotify show up here").font(.system(size: 11)).foregroundStyle(.white.opacity(0.55))
@@ -761,5 +774,57 @@ struct IslandPressStyle: ButtonStyle {
             .scaleEffect(configuration.isPressed ? 0.9 : 1)
             .opacity(configuration.isPressed ? 0.8 : 1)
             .animation(Motion.snappy, value: configuration.isPressed)
+    }
+}
+
+// MARK: - Fluid transitions
+
+private struct BlurScale: ViewModifier {
+    let blur: CGFloat
+    let scale: CGFloat
+    func body(content: Content) -> some View {
+        content.blur(radius: blur).scaleEffect(scale, anchor: .top)
+    }
+}
+
+extension AnyTransition {
+    /// Content melting in and out of the island: fades, de-blurs and settles from slightly smaller.
+    static func islandContent(scale: CGFloat) -> AnyTransition {
+        .modifier(active: BlurScale(blur: 6, scale: scale), identity: BlurScale(blur: 0, scale: 1)).combined(with: .opacity)
+    }
+}
+
+/// The toast's icon. Device toasts send out two soft rings, like a signal finding its device.
+struct ToastIcon: View {
+    let symbol: String
+    let tint: Color
+    var pulse = false
+    @State private var wave = false
+    @State private var landed = false
+
+    var body: some View {
+        ZStack {
+            if pulse {
+                ForEach(0..<2, id: \.self) { i in
+                    Circle()
+                        .stroke(tint.opacity(0.7), lineWidth: 1.5)
+                        .scaleEffect(wave ? 1.9 : 0.9)
+                        .opacity(wave ? 0 : 0.9)
+                        .animation(.easeOut(duration: 1.3).delay(Double(i) * 0.35).repeatCount(2, autoreverses: false), value: wave)
+                }
+            }
+            Circle().fill(tint.opacity(0.2))
+            Image(systemName: symbol)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(tint)
+                .symbolEffect(.bounce, value: landed)
+        }
+        .frame(width: 32, height: 32)
+        .scaleEffect(landed || !pulse ? 1 : 0.6)
+        .onAppear {
+            guard pulse else { return }
+            withAnimation(.spring(duration: 0.5, bounce: 0.4).delay(0.08)) { landed = true }
+            wave = true
+        }
     }
 }
