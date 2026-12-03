@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import ApplicationServices
 import UltimaCore
 import DesignSystem
 import AI
@@ -109,6 +110,26 @@ struct IslandPane: View {
                 FormNote("Hover over the notch to open it. It hides by itself when an app is full screen.")
             }
             Section {
+                LabeledContent("Open after") {
+                    HStack {
+                        Slider(value: $appearance.openDelay, in: 0...1, step: 0.05)
+                        Text(Self.seconds(appearance.openDelay)).monospacedDigit().frame(width: 52, alignment: .trailing)
+                    }
+                    .frame(maxWidth: 260)
+                }
+                LabeledContent("Close after") {
+                    HStack {
+                        Slider(value: $appearance.closeDelay, in: 0...2, step: 0.05)
+                        Text(Self.seconds(appearance.closeDelay)).monospacedDigit().frame(width: 52, alignment: .trailing)
+                    }
+                    .frame(maxWidth: 260)
+                }
+            } header: {
+                Text("Timing")
+            } footer: {
+                FormNote("How long the pointer rests on the notch before the island opens, and how long it waits after you move away before closing.")
+            }
+            Section {
                 LabeledContent("Clock, battery and music") { Text("Always on").foregroundStyle(Palette.textSecondary) }
                 Toggle("Temperatures and fan profiles", isOn: $appearance.showSystem)
                 Toggle("Quick timers and actions", isOn: $appearance.showQuickActions)
@@ -128,6 +149,12 @@ struct IslandPane: View {
             calendar = island.showCalendar && island.calendarAuthorized
             downloads = island.showDownloads
         }
+    }
+}
+
+extension IslandPane {
+    static func seconds(_ value: Double) -> String {
+        value < 0.01 ? "Instant" : String(format: "%.2f s", value)
     }
 }
 
@@ -295,7 +322,10 @@ struct FansPane: View {
 
 struct AutoQuitPane: View {
     @ObservedObject var manager: AutoQuitManager
+    @ObservedObject var quitOnClose: QuitOnClose
+    let enableAccessibilityFeatures: () -> Void
     @State private var rules: [AutoQuitRule] = []
+    @State private var trusted = AXIsProcessTrusted()
 
     static let windowChoices = [2, 5, 10, 15, 30, 60]
     static let idleChoices = [10, 15, 30, 60, 120, 240]
@@ -320,6 +350,50 @@ struct AutoQuitPane: View {
                 }
             } footer: {
                 FormNote("Apps are asked to quit the normal way, so they can save your work or ask first. Ultima never force-quits, and never quits the app you're using or one that's playing sound.")
+            }
+
+            Section {
+                Toggle("Quit an app when I close its last window", isOn: $quitOnClose.enabled)
+                    .onChange(of: quitOnClose.enabled) { _, _ in enableAccessibilityFeatures(); trusted = AXIsProcessTrusted() }
+                if quitOnClose.enabled && !trusted {
+                    HStack {
+                        Label("Needs Accessibility", systemImage: "exclamationmark.triangle.fill").foregroundStyle(Palette.warning)
+                        Spacer()
+                        Button("Allow…") { enableAccessibilityFeatures() }
+                    }
+                }
+                if quitOnClose.enabled {
+                    ForEach(quitOnClose.exceptions, id: \.self) { id in
+                        HStack {
+                            Text(Self.appName(id))
+                            Spacer()
+                            Button { quitOnClose.removeException(id) } label: { Image(systemName: "minus.circle.fill") }
+                                .buttonStyle(.borderless).foregroundStyle(Palette.textTertiary)
+                                .help("Remove from exceptions")
+                        }
+                    }
+                    Menu("Add Exception…") {
+                        ForEach(NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && $0.bundleIdentifier != nil
+                                    && !quitOnClose.exceptions.contains($0.bundleIdentifier!) }
+                                    .sorted { ($0.localizedName ?? "") < ($1.localizedName ?? "") }, id: \.bundleIdentifier) { app in
+                            Button(app.localizedName ?? app.bundleIdentifier ?? "App") { quitOnClose.addException(bundleID: app.bundleIdentifier!) }
+                        }
+                        Divider()
+                        Button("Choose from Applications…") {
+                            let panel = NSOpenPanel()
+                            panel.directoryURL = URL(fileURLWithPath: "/Applications")
+                            panel.allowedContentTypes = [.application]
+                            if panel.runModal() == .OK, let url = panel.url, let id = Bundle(url: url)?.bundleIdentifier {
+                                quitOnClose.addException(bundleID: id)
+                            }
+                        }
+                    }
+                    .fixedSize()
+                }
+            } header: {
+                Text("Quit on close")
+            } footer: {
+                FormNote("Closing an app's last window quits it, the normal polite way. Apps listed here are left running (they're meant to stay open without a window). Apps playing sound are never quit.")
             }
 
             Section {
@@ -356,6 +430,13 @@ struct AutoQuitPane: View {
             }
         }
         .onAppear { rules = manager.rules.items }
+    }
+
+    static func appName(_ bundleID: String) -> String {
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
+            return FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
+        }
+        return bundleID
     }
 
     private var addableApps: [NSRunningApplication] {

@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import DesignSystem
 
@@ -24,7 +25,7 @@ public struct NotchGeometry: Equatable {
 }
 
 final class IslandPanel: NSPanel {
-    static let size = NSSize(width: 700, height: 600)
+    static let size = NSSize(width: 720, height: 660)
 
     init() {
         super.init(contentRect: NSRect(origin: .zero, size: Self.size),
@@ -51,6 +52,7 @@ final class IslandPanel: NSPanel {
 public final class IslandController {
     public let model: IslandModel
     public let appearance = IslandAppearance()
+    public let controls = SystemControls()
     public var allDisplays: Bool { didSet { UserDefaults.standard.set(allDisplays, forKey: "islandAllDisplays"); rebuild() } }
     public var enabled: Bool { didSet { UserDefaults.standard.set(enabled, forKey: "islandEnabled"); rebuild() } }
 
@@ -61,10 +63,15 @@ public final class IslandController {
     private var hiddenForFullScreen = Set<CGDirectDisplayID>()
     /// After a button closes the island, it stays closed until the pointer leaves it.
     private var holdClosed = false
+    /// Opened from the command bar: stays open until the pointer visits and leaves it, you click elsewhere, or 10 s pass.
+    private var pinned = false
+    private var pinWork: DispatchWorkItem?
 
     let nowPlaying: NowPlayingSource
     let calendar: CalendarSource
     let downloads: DownloadsSource
+    let devices: DeviceSource
+    private var cancellables = Set<AnyCancellable>()
 
     public init(model: IslandModel = IslandModel()) {
         self.model = model
@@ -73,6 +80,14 @@ public final class IslandController {
         nowPlaying = NowPlayingSource(model: model)
         calendar = CalendarSource(model: model)
         downloads = DownloadsSource(model: model)
+        devices = DeviceSource(model: model)
+        controls.model = model
+        model.onOpen = { [weak controls] in controls?.refresh() }
+        // Cleaning mode needs clicks on its Done button while the island is closed.
+        model.$cleaning.map { $0 != nil }.removeDuplicates().sink { [weak self] cleaning in
+            guard let self else { return }
+            for p in self.panels { p.panel.ignoresMouseEvents = !(cleaning || self.model.expanded) }
+        }.store(in: &cancellables)
         model.collapse = { [weak self] in
             self?.holdClosed = true
             self?.setExpanded(false)
@@ -100,6 +115,13 @@ public final class IslandController {
         }
         if let l = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved], handler: { [weak self] e in self?.mouseMoved(); return e }) {
             monitors.append(l)
+        }
+        if let c = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown], handler: { [weak self] _ in
+            guard let self, self.pinned else { return }
+            self.pinned = false
+            self.setExpanded(false)
+        }) {
+            monitors.append(c)
         }
     }
 
@@ -134,6 +156,11 @@ public final class IslandController {
         if showDownloads { downloads.start() }
     }
 
+    /// Device, charger and drive alerts (Settings › Controls). Started after onboarding, like downloads.
+    public func updateDeviceAlerts() {
+        controls.deviceAlerts ? devices.start() : devices.stop()
+    }
+
     // MARK: Panels
 
     private func rebuild() {
@@ -149,7 +176,7 @@ public final class IslandController {
         for screen in screens {
             let geometry = NotchGeometry(screen: screen)
             let panel = IslandPanel()
-            let root = IslandView(model: model, appearance: appearance, geometry: geometry,
+            let root = IslandView(model: model, appearance: appearance, controls: controls, geometry: geometry,
                                   control: { NowPlayingSource.send($0, to: $1) })
             let host = NSHostingView(rootView: root)
             host.frame = NSRect(origin: .zero, size: IslandPanel.size)
@@ -162,28 +189,53 @@ public final class IslandController {
         checkFullScreen()
     }
 
+    /// Opens the island without hovering (from the command bar).
+    public func open() {
+        guard !panels.isEmpty else { return }
+        hoverWork?.cancel()
+        holdClosed = false
+        pinned = true
+        setExpanded(true)
+        pinWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.pinned else { return }
+            self.pinned = false
+            self.setExpanded(false)
+        }
+        pinWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: work)
+    }
+
     private func mouseMoved() {
         let mouse = NSEvent.mouseLocation
         guard let entry = panels.first(where: { NSMouseInRect(mouse, $0.screen.frame, false) }) else { return }
         let frame = entry.screen.frame
         // Fast exit: the island lives in the top band of the screen.
         if mouse.y < frame.maxY - IslandPanel.size.height && !model.expanded { holdClosed = false; return }
+        if pinned && mouse.y < frame.maxY - IslandPanel.size.height { return }
         let size = IslandView.size(for: model, appearance: appearance, geometry: entry.geometry)
-        let hit = NSRect(x: frame.midX - size.width / 2 - 6, y: frame.maxY - size.height - 6,
-                         width: size.width + 12, height: size.height + 6)
+        // The open island also owns the tab bar floating under it.
+        let extra = model.expanded ? IslandView.Layout.tabGap + IslandView.Layout.tabBar + 6 : 0
+        let hit = NSRect(x: frame.midX - size.width / 2 - 6, y: frame.maxY - size.height - extra - 6,
+                         width: size.width + 12, height: size.height + extra + 6)
         let inside = NSMouseInRect(mouse, hit, false)
+        if pinned {
+            guard inside else { return }   // stay open until the pointer arrives
+            pinned = false
+            pinWork?.cancel()
+        }
         if !inside { holdClosed = false }
-        let canExpand = (entry.geometry.hasNotch || model.hasAnything) && !holdClosed
+        let canExpand = (entry.geometry.hasNotch || model.hasAnything) && !holdClosed && model.cleaning == nil
         if inside && !model.expanded && canExpand {
             hoverWork?.cancel()
             let work = DispatchWorkItem { [weak self] in self?.setExpanded(true) }
             hoverWork = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)   // brief dwell avoids accidental opens
+            DispatchQueue.main.asyncAfter(deadline: .now() + appearance.openDelay, execute: work)   // a brief dwell avoids accidental opens
         } else if !inside && model.expanded {
             hoverWork?.cancel()
             let work = DispatchWorkItem { [weak self] in self?.setExpanded(false) }
             hoverWork = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
+            DispatchQueue.main.asyncAfter(deadline: .now() + appearance.closeDelay, execute: work)
         } else if !inside {
             hoverWork?.cancel()
         }
@@ -193,7 +245,7 @@ public final class IslandController {
         guard model.expanded != value else { return }
         if value { Haptics.tick() }
         withAnimation(Motion.adaptive(Motion.island)) { model.expanded = value }
-        for p in panels { p.panel.ignoresMouseEvents = !value }
+        for p in panels { p.panel.ignoresMouseEvents = !(value || model.cleaning != nil) }
     }
 
     /// Hides the island on any display where the frontmost app's window fills the whole screen.

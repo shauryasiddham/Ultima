@@ -13,6 +13,10 @@ import Island
 ///   --check-updates              run a visible update check
 ///   --island-demo                fill the island with a timer, a song and a toast
 ///   --expand-island              open the island as if hovered
+///   --island-page NAME           home, controls, apps or camera (with --expand-island)
+///   --hud KIND                   show the pop-up: volume, brightness, keyboard or mic
+///   --device-demo                show a "device connected" alert with a battery ring
+///   --cleaning-demo              show the cleaning-mode banner (does NOT block the keyboard)
 ///   --ask "question"             open the command bar and ask the AI (Tab)
 ///   --fan-test                   run the supervised fan-control test and print the result
 ///   --autoquit-test BUNDLE_ID    pretend an hour passed and run that one app's auto-quit rule
@@ -22,7 +26,7 @@ import Island
 enum DevHooks {
     static let args = ProcessInfo.processInfo.arguments
     static var isActive: Bool {
-        args.contains { $0.hasPrefix("--show-") || ["--snapshot", "--island-demo", "--expand-island", "--ask", "--fan-test", "--autoquit-test"].contains($0) }
+        args.contains { $0.hasPrefix("--show-") || ["--snapshot", "--island-demo", "--expand-island", "--ask", "--fan-test", "--autoquit-test", "--hud", "--device-demo", "--cleaning-demo", "--island-page"].contains($0) }
     }
 
     static func value(_ flag: String) -> String? {
@@ -63,10 +67,27 @@ enum DevHooks {
             delay = max(delay, 1.2 + (value("--wait").flatMap(Double.init) ?? 0))
         }
         if args.contains("--expand-island") {
+            let page = value("--island-page").flatMap(IslandModel.Page.init(rawValue:)) ?? .home
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                app.island.model.page = page
                 withAnimation(nil) { app.island.model.expanded = true }
             }
-            delay += 0.8
+            delay += 1.2
+        }
+        if let kind = value("--hud") {
+            let k: IslandModel.HUD.Kind = ["brightness": .brightness, "keyboard": .keyboard, "mic": .mic][kind] ?? .volume
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { app.island.model.showHUD(k, value: 0.62, muted: k == .mic) }
+            delay += 0.9
+        }
+        if args.contains("--device-demo") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                app.island.model.showToast(symbol: "airpodspro", tint: .blue, title: "AirPods Pro", subtitle: "Connected", duration: 6, ring: 0.8)
+            }
+            delay += 1.6
+        }
+        if args.contains("--cleaning-demo") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { app.island.model.previewCleaning(seconds: 105) }
+            delay += 1.0
         }
         if let q = value("--ask") {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {

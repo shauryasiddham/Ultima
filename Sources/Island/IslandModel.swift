@@ -49,6 +49,26 @@ public final class IslandModel: ObservableObject {
         public var subtitle: String?
         public var actionTitle: String?
         public var action: (() -> Void)?
+        /// A ring on the right (battery of a device that just connected, charge level), 0…1.
+        public var ring: Double?
+    }
+
+    /// Ultima's own volume / brightness pop-up.
+    public struct HUD: Equatable {
+        public enum Kind: Equatable { case volume, brightness, keyboard, mic }
+        public var kind: Kind
+        public var value: Double
+        public var muted: Bool
+    }
+
+    /// Cleaning mode: the keyboard is ignored until `ends` (or Done).
+    public struct Cleaning: Equatable {
+        public var ends: Date
+    }
+
+    /// Pages of the open island, switched with the tab bar underneath it.
+    public enum Page: String, CaseIterable, Equatable {
+        case home, controls, apps, camera
     }
 
     public struct Event: Equatable {
@@ -89,6 +109,12 @@ public final class IslandModel: ObservableObject {
         public var askAI: () -> Void = {}
         public var toggleDarkMode: () -> Void = {}
         public var lockScreen: () -> Void = {}
+        public var openClipboard: () -> Void = {}
+        public var openSettings: () -> Void = {}
+        public var checkForUpdates: () -> Void = {}
+        public var toggleAutoQuitPause: () -> Void = {}
+        public var autoQuitPaused: () -> Bool = { false }
+        public var quitUltima: () -> Void = {}
         public init() {}
     }
 
@@ -101,6 +127,9 @@ public final class IslandModel: ObservableObject {
     @Published public internal(set) var timers: [IslandTimer] = []
     @Published public internal(set) var activities: [Activity] = []
     @Published public internal(set) var toast: Toast?
+    @Published public internal(set) var hud: HUD?
+    @Published public internal(set) var cleaning: Cleaning?
+    @Published public var page: Page = .home
     @Published public internal(set) var nextEvent: Event?
     @Published public internal(set) var answer: AIService?
     @Published public internal(set) var now = Date()
@@ -108,6 +137,7 @@ public final class IslandModel: ObservableObject {
 
     private var ticker: Timer?
     private var toastWork: DispatchWorkItem?
+    private var hudWork: DispatchWorkItem?
     private var answerSink: AnyCancellable?
 
     public init() {}
@@ -124,6 +154,8 @@ public final class IslandModel: ObservableObject {
     public func cancelTimer(_ id: UUID) {
         withAnimation(Motion.island) { timers.removeAll { $0.id == id } }
     }
+
+    func startClock() { startTicker() }
 
     private func startTicker() {
         guard ticker == nil else { return }
@@ -153,14 +185,44 @@ public final class IslandModel: ObservableObject {
 
     /// The clock keeps ticking while the island is open (it shows the time) or a meeting is close.
     private var needsClock: Bool {
-        expanded || (nextEvent.map { $0.start.timeIntervalSinceNow < 900 } ?? false)
+        expanded || cleaning != nil || (nextEvent.map { $0.start.timeIntervalSinceNow < 900 } ?? false)
     }
 
     func expandedChanged() {
-        if expanded { now = Date(); refreshBattery(); startTicker() }
+        if expanded {
+            now = Date(); refreshBattery(); startTicker()
+            hud = nil
+            onOpen()
+        } else if page == .camera {
+            page = .home   // never leave the camera running behind a closed island
+        }
     }
 
     public func close() { collapse() }
+
+    /// Set by the app: refreshes live values (volume, brightness…) when the island opens.
+    var onOpen: () -> Void = {}
+
+    /// Screenshots only: shows the cleaning banner without blocking anything.
+    public func previewCleaning(seconds: TimeInterval) {
+        cleaning = Cleaning(ends: Date().addingTimeInterval(seconds))
+        startTicker()
+    }
+
+    // MARK: Volume / brightness pop-up
+
+    public func showHUD(_ kind: HUD.Kind, value: Double, muted: Bool = false) {
+        hudWork?.cancel()
+        let new = HUD(kind: kind, value: value, muted: muted)
+        if hud?.kind == kind {
+            withAnimation(.spring(response: 0.22, dampingFraction: 0.9)) { hud = new }
+        } else {
+            withAnimation(Motion.island) { hud = new }
+        }
+        let work = DispatchWorkItem { [weak self] in withAnimation(Motion.island) { self?.hud = nil } }
+        hudWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6, execute: work)
+    }
 
     func refreshBattery() {
         let b = Self.readBattery()
@@ -186,10 +248,10 @@ public final class IslandModel: ObservableObject {
     // MARK: Toasts
 
     public func showToast(symbol: String, tint: Color = Palette.accent, title: String, subtitle: String? = nil,
-                          actionTitle: String? = nil, duration: TimeInterval = 4, action: (() -> Void)? = nil) {
+                          actionTitle: String? = nil, duration: TimeInterval = 4, ring: Double? = nil, action: (() -> Void)? = nil) {
         toastWork?.cancel()
         withAnimation(Motion.island) {
-            toast = Toast(symbol: symbol, tint: tint, title: title, subtitle: subtitle, actionTitle: actionTitle, action: action)
+            toast = Toast(symbol: symbol, tint: tint, title: title, subtitle: subtitle, actionTitle: actionTitle, action: action, ring: ring)
         }
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
@@ -259,7 +321,8 @@ public final class IslandModel: ObservableObject {
     }
 
     public var hasAnything: Bool {
-        answer != nil || !timers.isEmpty || nowPlaying != nil || !activities.isEmpty || nextEvent != nil || toast != nil
+        answer != nil || !timers.isEmpty || nowPlaying != nil || !activities.isEmpty || nextEvent != nil || toast != nil ||
+            hud != nil || cleaning != nil
     }
 }
 

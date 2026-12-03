@@ -15,6 +15,27 @@ public struct IslandHooks {
     public init() {}
 }
 
+/// A command the app adds to the command bar (Ultima's own actions: Settings, Quit, cleaning mode…).
+public struct AppCommand {
+    public var id: String
+    public var title: String
+    public var subtitle: String
+    public var symbol: String
+    public var tint: Color
+    public var keywords: [String]
+    public var perform: () -> Void
+
+    public init(id: String, title: String, subtitle: String, symbol: String, tint: Color, keywords: [String], perform: @escaping () -> Void) {
+        self.id = id
+        self.title = title
+        self.subtitle = subtitle
+        self.symbol = symbol
+        self.tint = tint
+        self.keywords = keywords
+        self.perform = perform
+    }
+}
+
 /// Everything the command bar reads from or acts on, created once by the app.
 public struct CommandBarServices {
     public let usage: UsageStore
@@ -24,6 +45,7 @@ public struct CommandBarServices {
     public let ai: AIService
     public let island: IslandHooks
     public let openSettings: () -> Void
+    public var appCommands: [AppCommand] = []
 
     public init(usage: UsageStore, clipboard: ClipboardMonitor, snippets: ListStore<Snippet>,
                 commands: ListStore<CustomCommand>, ai: AIService, island: IslandHooks, openSettings: @escaping () -> Void) {
@@ -272,6 +294,13 @@ public final class SearchEngine: ObservableObject {
                                       icon: .symbol(cmd.symbol, cmd.tint), kind: "Command", actions: [.init("Run", perform: cmd.perform)])
                 item.needsConfirmation = cmd.dangerous
                 return item
+            }
+        }
+        for cmd in services.appCommands {
+            let id = "app:" + cmd.id
+            add(id, cmd.title, cmd.keywords, boost: 0.02) {
+                SearchItem(id: id, title: cmd.title, subtitle: cmd.subtitle.isEmpty ? nil : cmd.subtitle,
+                           icon: .symbol(cmd.symbol, cmd.tint), kind: "Ultima", actions: [.init("Run", perform: cmd.perform)])
             }
         }
         for m in StaticCatalog.modes {

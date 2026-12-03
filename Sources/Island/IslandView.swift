@@ -48,6 +48,7 @@ public struct IslandShape: Shape {
 struct IslandView: View {
     @ObservedObject var model: IslandModel
     @ObservedObject var appearance: IslandAppearance
+    @ObservedObject var controls: SystemControls
     let geometry: NotchGeometry
     let control: (NowPlayingSource.Command, IslandModel.NowPlaying.Player) -> Void
 
@@ -63,6 +64,15 @@ struct IslandView: View {
         static let row: CGFloat = 50
         static let gap: CGFloat = 10
         static let bottom: CGFloat = 16
+        static let hud: CGFloat = 42
+        static let cleaning: CGFloat = 62
+        static let sliders: CGFloat = 134
+        static let tiles: CGFloat = 84
+        static let apps: CGFloat = 164
+        static let camera: CGFloat = 250
+        /// The tab bar floating under the open island (part of its hover area).
+        static let tabBar: CGFloat = 40
+        static let tabGap: CGFloat = 8
     }
 
     static func headerHeight(_ g: NotchGeometry) -> CGFloat { max(g.height, 30) }
@@ -72,6 +82,12 @@ struct IslandView: View {
         let base = max(g.width, g.hasNotch ? 0 : 150)
         if m.expanded {
             return CGSize(width: max(Layout.expandedWidth, g.width + 320), height: expandedHeight(m, a, g))
+        }
+        if m.cleaning != nil {
+            return CGSize(width: max(base + 300, 460), height: g.height + Layout.cleaning)
+        }
+        if m.hud != nil {
+            return CGSize(width: max(base + 220, 400), height: g.height + Layout.hud)
         }
         if m.toast != nil {
             return CGSize(width: max(base + 260, 400), height: g.height + 58)
@@ -86,13 +102,23 @@ struct IslandView: View {
     static func expandedHeight(_ m: IslandModel, _ a: IslandAppearance, _ g: NotchGeometry) -> CGFloat {
         var h = headerHeight(g)
         func add(_ x: CGFloat) { h += Layout.gap + x }
-        add(Layout.main)
-        if a.showQuickActions { add(Layout.quick) }
         if m.toast != nil { add(Layout.toast) }
-        if m.answer != nil { add(Layout.answer) }
-        for _ in m.timers { add(Layout.row) }
-        for _ in m.activities { add(Layout.row) }
-        if m.nextEvent != nil { add(Layout.row) }
+        switch m.page {
+        case .home:
+            add(Layout.main)
+            if a.showQuickActions { add(Layout.quick) }
+            if m.answer != nil { add(Layout.answer) }
+            for _ in m.timers { add(Layout.row) }
+            for _ in m.activities { add(Layout.row) }
+            if m.nextEvent != nil { add(Layout.row) }
+        case .controls:
+            add(Layout.sliders)
+            add(Layout.tiles)
+        case .apps:
+            add(Layout.apps)
+        case .camera:
+            add(Layout.camera)
+        }
         return min(h + Layout.bottom, 560)
     }
 
@@ -101,8 +127,8 @@ struct IslandView: View {
     var body: some View {
         let size = Self.size(for: model, appearance: appearance, geometry: geometry)
         let open = model.expanded
-        let toast = !open && model.toast != nil
-        let radius: CGFloat = open ? 30 : (toast ? 24 : 13)
+        let toast = !open && (model.toast != nil || model.hud != nil || model.cleaning != nil)
+        let radius: CGFloat = open ? 30 : (toast ? 22 : 13)
         let shoulder: CGFloat = open ? Layout.openShoulder : (toast ? 10 : Layout.compactShoulder)
         VStack(spacing: 0) {
             ZStack(alignment: .top) {
@@ -113,6 +139,14 @@ struct IslandView: View {
                         expandedContent
                             .padding(.horizontal, Layout.openShoulder + 12)
                             .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+                    } else if let c = model.cleaning {
+                        CleaningRow(cleaning: c, now: model.now, controls: controls, appearance: appearance)
+                            .padding(.top, geometry.height + 3)
+                            .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .top)))
+                    } else if let h = model.hud {
+                        HUDRow(hud: h, appearance: appearance)
+                            .padding(.top, geometry.height + 1)
+                            .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .top)))
                     } else if let t = model.toast {
                         toastRow(t)
                             .padding(.top, geometry.height + 6)
@@ -131,6 +165,12 @@ struct IslandView: View {
             .frame(width: size.width, height: size.height)
             .opacity(visible ? 1 : 0)
             .environment(\.colorScheme, .dark)
+            if open {
+                IslandTabBar(model: model, appearance: appearance)
+                    .padding(.top, Layout.tabGap)
+                    .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: -12)).combined(with: .scale(scale: 0.8, anchor: .top)),
+                                            removal: .opacity.combined(with: .scale(scale: 0.9, anchor: .top))))
+            }
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -214,6 +254,9 @@ struct IslandView: View {
                 Button(title) { action(); model.dismissToast() }
                     .buttonStyle(IslandButtonStyle())
             }
+            if let ring = t.ring {
+                LevelRing(value: ring, tint: t.tint == .white || t.tint == .gray ? .green : t.tint)
+            }
         }
         .foregroundStyle(.white)
         .frame(height: 44)
@@ -224,15 +267,32 @@ struct IslandView: View {
     private var expandedContent: some View {
         VStack(spacing: Layout.gap) {
             header.frame(height: Self.headerHeight(geometry))
+            if let t = model.toast {
+                toastRow(t).padding(.horizontal, 10).frame(height: Layout.toast).islandCard()
+            }
+            Group {
+                switch model.page {
+                case .home: homePage
+                case .controls: ControlsPage(controls: controls, model: model, appearance: appearance)
+                case .apps: AppsPage(model: model, controls: controls, appearance: appearance)
+                case .camera: CameraPage()
+                }
+            }
+            .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.96, anchor: .top)), removal: .opacity))
+            Spacer(minLength: 0)
+        }
+        .padding(.bottom, Layout.bottom)
+        .foregroundStyle(.white)
+    }
+
+    private var homePage: some View {
+        VStack(spacing: Layout.gap) {
             HStack(spacing: Layout.gap) {
                 mediaCard
                 if appearance.showSystem { systemCard.frame(width: 212) }
             }
             .frame(height: Layout.main)
             if appearance.showQuickActions { quickRow.frame(height: Layout.quick) }
-            if let t = model.toast {
-                toastRow(t).padding(.horizontal, 10).frame(height: Layout.toast).islandCard()
-            }
             if let answer = model.answer {
                 AnswerCard(service: answer, accent: appearance.gradient) { model.dismissAnswer() }
                     .padding(12)
@@ -242,10 +302,7 @@ struct IslandView: View {
             ForEach(model.timers) { timerRow($0).frame(height: Layout.row) }
             ForEach(model.activities) { activityRow($0).frame(height: Layout.row) }
             if let e = model.nextEvent { eventRow(e).frame(height: Layout.row) }
-            Spacer(minLength: 0)
         }
-        .padding(.bottom, Layout.bottom)
-        .foregroundStyle(.white)
     }
 
     private var header: some View {
@@ -659,13 +716,41 @@ struct ProgressRing: View {
 }
 
 struct IslandButtonStyle: ButtonStyle {
+    var prominent = false
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 11, weight: .semibold))
             .padding(.horizontal, 11)
             .padding(.vertical, 5)
-            .background(Capsule().fill(Color.white.opacity(configuration.isPressed ? 0.25 : 0.14)))
-            .foregroundStyle(.white)
+            .background(Capsule().fill(prominent ? Color.white.opacity(configuration.isPressed ? 0.75 : 0.92)
+                                                 : Color.white.opacity(configuration.isPressed ? 0.25 : 0.14)))
+            .foregroundStyle(prominent ? Color.black : Color.white)
+            .scaleEffect(configuration.isPressed ? 0.94 : 1)
+            .animation(Motion.snappy, value: configuration.isPressed)
+    }
+}
+
+/// A percentage ring that fills up when it appears (device battery, charge level).
+struct LevelRing: View {
+    let value: Double
+    let tint: Color
+    @State private var shown = 0.0
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(Color.white.opacity(0.15), lineWidth: 3.5)
+            Circle().trim(from: 0, to: shown)
+                .stroke(tint, style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .shadow(color: tint.opacity(0.6), radius: 3)
+            Text("\(Int((value * 100).rounded()))")
+                .font(.system(size: 11, weight: .bold).monospacedDigit())
+                .foregroundStyle(tint)
+        }
+        .frame(width: 34, height: 34)
+        .onAppear { withAnimation(.spring(response: 0.8, dampingFraction: 0.8).delay(0.15)) { shown = value } }
+        .onChange(of: value) { _, v in withAnimation(Motion.smooth) { shown = v } }
     }
 }
 

@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import SwiftUI
 import Combine
 import UltimaCore
@@ -12,7 +13,7 @@ import Island
 import AutoQuit
 import Fans
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate {
     let preferences = Preferences.shared
     let usage = UsageStore(fileURL: AppPaths.file("usage.json"))
     let updates = UpdateController()
@@ -26,13 +27,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let ai = AIService()
     let island = IslandController()
     let autoQuit = AutoQuitManager(fileURL: AppPaths.file("autoquit.json"))
+    let quitOnClose = QuitOnClose()
     let fans = FanController()
     private(set) var commandBar: CommandBarController!
     private let hotKey = HotKey(id: 1)
-    private var statusItem: NSStatusItem!
     private var settingsWindow: NSWindow?
     private var onboardingWindow: NSWindow?
     private var cancellables = Set<AnyCancellable>()
+    private var keyTap: MediaKeyTap?
+    private var accessibilityPoll: Timer?
+
+    var controls: SystemControls { island.controls }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if preferences.clipboardHistory { clipboard.start() }
@@ -44,44 +49,143 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         hooks.beginActivity = { model.beginActivity($0) }
         hooks.endActivity = { model.endActivity($0) }
 
-        commandBar = CommandBarController(services: CommandBarServices(
+        var services = CommandBarServices(
             usage: usage, clipboard: clipboard, snippets: snippets, commands: customCommands, ai: ai, island: hooks,
-            openSettings: { [weak self] in self?.showSettings() }))
+            openSettings: { [weak self] in self?.showSettings() })
+        services.appCommands = appCommands()
+        commandBar = CommandBarController(services: services)
         hotKey.onPress = { [weak self] in self?.commandBar.toggle() }
         applyHotKey()
-        setUpStatusItem()
+        migrateMenuBar()
 
         wireIsland(model)
         island.start()
-        autoQuit.onQuit = { event in
+        controls.start()
+
+        let showQuit: (AutoQuitManager.Event) -> Void = { [weak self] event in
             model.showToast(symbol: "moon.zzz.fill", tint: .indigo, title: "Quit \(event.appName)",
                             subtitle: event.reason.prefix(1).uppercased() + event.reason.dropFirst(),
                             actionTitle: "Reopen", duration: 6) { [weak self] in self?.autoQuit.reopen(event) }
         }
+        autoQuit.onQuit = showQuit
         autoQuit.start()
+        quitOnClose.onQuit = showQuit
+        quitOnClose.isPaused = { [weak self] in self?.autoQuit.isPaused ?? false }
+
         fans.onHeat = { [weak self] temp in self?.warnAboutHeat(temp) }
         fans.start()
 
-        // Dev launch flags (see DevHooks) skip onboarding so it can't steal focus from what's being checked.
+        // Dev launch flags (see DevHooks) skip onboarding and every permission prompt.
         if DevHooks.isActive {
             // Test launches never trigger permission prompts.
         } else if !preferences.hasOnboarded {
             showOnboarding()
         } else {
-            island.startDownloadsIfEnabled()
+            startAfterOnboarding()
         }
         DevHooks.run(self)
+    }
+
+    /// Things that may show a macOS permission prompt, so they wait until onboarding is done.
+    func startAfterOnboarding() {
+        island.startDownloadsIfEnabled()
+        island.updateDeviceAlerts()
+        applyAccessibilityFeatures(ask: true)
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         // Give the fans back to Apple straight away (the helper would also do this by itself).
         fans.restoreAutomatic()
+        // Never leave the keyboard blocked or Bluetooth off.
+        controls.shutDown()
+        keyTap?.stop()
+    }
+
+    /// Opening Ultima again (from Applications or Spotlight) shows Settings, since there's no menu bar icon.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showSettings()
+        return false
     }
 
     /// Re-registers the global shortcut. Returns false if another app already owns it.
     @discardableResult
     func applyHotKey() -> Bool {
         hotKey.register(preferences.hotKey)
+    }
+
+    /// 1.2 moved everything from the menu bar into the island. Turn the old temperature readout off once
+    /// (it can be turned back on in Settings › Fans).
+    private func migrateMenuBar() {
+        let d = UserDefaults.standard
+        guard !d.bool(forKey: "menuBarMovedToIsland") else { return }
+        d.set(true, forKey: "menuBarMovedToIsland")
+        fans.readout = .off
+    }
+
+    // MARK: - Accessibility features (key pop-ups, quit on close)
+
+    /// Starts whatever is switched on and allowed. With `ask`, explains and asks for Accessibility once
+    /// if a feature needs it, then starts the features as soon as it's granted.
+    func applyAccessibilityFeatures(ask: Bool = false) {
+        let wantsKeys = controls.replaceSystemHUD
+        let wanted = wantsKeys || quitOnClose.enabled
+        if wantsKeys {
+            if keyTap == nil { keyTap = MediaKeyTap { [weak self] key, isRepeat, fine in self?.handle(key, fine: fine) ?? false } }
+            controls.setKeyTapActive(keyTap?.start() ?? false)
+        } else {
+            keyTap?.stop()
+            keyTap = nil
+            controls.setKeyTapActive(false)
+        }
+        if quitOnClose.enabled { quitOnClose.start() } else { quitOnClose.stop() }
+
+        guard wanted, !AXIsProcessTrusted() else { return }
+        let asked = UserDefaults.standard.bool(forKey: "askedAccessibilityForControls")
+        if ask && !asked {
+            UserDefaults.standard.set(true, forKey: "askedAccessibilityForControls")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                Permissions.ensure(.accessibility)
+                self?.waitForAccessibility()
+            }
+        }
+    }
+
+    func requestAccessibility() {
+        Permissions.ensure(.accessibility) { [weak self] in self?.applyAccessibilityFeatures() }
+        waitForAccessibility()
+    }
+
+    /// Checks every 2 s for up to 3 minutes whether Accessibility was turned on, then starts the features.
+    private func waitForAccessibility() {
+        accessibilityPoll?.invalidate()
+        var tries = 0
+        let t = Timer(timeInterval: 2, repeats: true) { [weak self] timer in
+            tries += 1
+            if AXIsProcessTrusted() {
+                timer.invalidate()
+                self?.applyAccessibilityFeatures()
+            } else if tries > 90 {
+                timer.invalidate()
+            }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        accessibilityPoll = t
+    }
+
+    private func handle(_ key: MediaKey, fine: Bool) -> Bool {
+        switch key {
+        case .soundUp: return controls.stepVolume(up: true, fine: fine)
+        case .soundDown: return controls.stepVolume(up: false, fine: fine)
+        case .mute:
+            guard SoundControl.canSetVolume else { return false }
+            controls.toggleMute(hud: true)
+            return true
+        case .brightnessUp: return controls.stepBrightness(up: true, fine: fine)
+        case .brightnessDown: return controls.stepBrightness(up: false, fine: fine)
+        case .illuminationUp: return controls.stepKeyboard(up: true, fine: fine)
+        case .illuminationDown: return controls.stepKeyboard(up: false, fine: fine)
+        case .illuminationToggle: return controls.stepKeyboard(up: nil, fine: fine)
+        }
     }
 
     // MARK: - Island
@@ -100,9 +204,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         actions.openCommandBar = { [weak self] in self?.commandBar.show() }
         actions.askAI = { [weak self] in self?.commandBar.show() }
-        actions.toggleDarkMode = { SystemActions.toggleDarkMode() }
+        actions.openClipboard = { [weak self] in
+            self?.commandBar.show()
+            self?.commandBar.engine.query = "clip "
+        }
+        actions.toggleDarkMode = { [weak self] in self?.controls.toggleDarkMode() }
         actions.lockScreen = { SystemActions.lockScreen() }
+        actions.openSettings = { [weak self] in self?.showSettings() }
+        actions.checkForUpdates = { [weak self] in self?.updates.checkForUpdates() }
+        actions.toggleAutoQuitPause = { [weak self] in
+            guard let self else { return }
+            if self.autoQuit.isPaused {
+                self.autoQuit.resume()
+                model.showToast(symbol: "moon.zzz.fill", tint: .indigo, title: "Auto-Quit is back on", duration: 2.5)
+            } else {
+                self.autoQuit.pause(for: 3600)
+                model.showToast(symbol: "pause.circle.fill", tint: .indigo, title: "Auto-Quit paused for 1 hour", duration: 2.5)
+            }
+        }
+        actions.autoQuitPaused = { [weak self] in self?.autoQuit.isPaused ?? false }
+        actions.quitUltima = { NSApp.terminate(nil) }
         model.actions = actions
+
+        controls.requestAccessibility = { [weak self] in self?.requestAccessibility() }
+        controls.onSettingsChanged = { [weak self] in
+            guard let self, self.preferences.hasOnboarded || DevHooks.isActive else { return }
+            self.applyAccessibilityFeatures(ask: false)
+            if !DevHooks.isActive { self.island.updateDeviceAlerts() }
+        }
 
         // Temperatures and fan speed, rounded so the island only redraws when something visibly changes.
         fans.$thermals.combineLatest(fans.$fans, fans.$profile, fans.$helperReachable)
@@ -114,6 +243,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if model?.system != status { model?.system = status }
             }
             .store(in: &cancellables)
+    }
+
+    /// Ultima's own actions in the command bar (they used to live in the menu bar icon).
+    private func appCommands() -> [AppCommand] {
+        [
+            AppCommand(id: "settings", title: "Ultima Settings", subtitle: "Change shortcuts, the island, fans and more", symbol: "gearshape.fill",
+                       tint: .gray, keywords: ["preferences", "options", "ultima"]) { [weak self] in self?.showSettings() },
+            AppCommand(id: "updates", title: "Check for Ultima Updates", subtitle: "", symbol: "arrow.triangle.2.circlepath",
+                       tint: .green, keywords: ["update", "version", "upgrade"]) { [weak self] in self?.updates.checkForUpdates() },
+            AppCommand(id: "quit", title: "Quit Ultima", subtitle: "Open Ultima again from Applications", symbol: "power",
+                       tint: .red, keywords: ["exit", "close ultima"]) { NSApp.terminate(nil) },
+            AppCommand(id: "pauseautoquit", title: "Pause Auto-Quit for 1 Hour", subtitle: "Run again to resume", symbol: "moon.zzz.fill",
+                       tint: .indigo, keywords: ["auto quit", "pause"]) { [weak self] in self?.island.model.actions.toggleAutoQuitPause() },
+            AppCommand(id: "clean", title: "Clean Keyboard", subtitle: "Turns the keyboard off for a couple of minutes", symbol: "sparkles",
+                       tint: .cyan, keywords: ["cleaning mode", "wipe", "disable keyboard"]) { [weak self] in self?.controls.startCleaning() },
+            AppCommand(id: "speedtest", title: "Internet Speed Test", subtitle: "Uses Apple's built-in test (about 15 seconds)", symbol: "speedometer",
+                       tint: .green, keywords: ["speed", "bandwidth", "wifi speed", "network"]) { [weak self] in self?.controls.runSpeedTest() },
+            AppCommand(id: "micmute", title: "Toggle Microphone", subtitle: "Mute or unmute the microphone", symbol: "mic.slash.fill",
+                       tint: .red, keywords: ["mic", "mute mic", "microphone"]) { [weak self] in self?.controls.toggleMic() },
+            AppCommand(id: "mirror", title: "Mirror", subtitle: "Camera preview in the island", symbol: "camera.fill",
+                       tint: .gray, keywords: ["camera", "selfie", "how do i look"]) { [weak self] in self?.openIsland(page: .camera) },
+            AppCommand(id: "controls", title: "Island Controls", subtitle: "Volume, brightness and keyboard light", symbol: "slider.horizontal.3",
+                       tint: .blue, keywords: ["volume", "brightness", "keyboard light", "backlight"]) { [weak self] in self?.openIsland(page: .controls) },
+        ]
+    }
+
+    func openIsland(page: IslandModel.Page) {
+        island.model.page = page
+        island.open()
     }
 
     // MARK: - Heat
@@ -138,69 +296,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    // MARK: - Menu bar
-
-    private func setUpStatusItem() {
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        if let button = statusItem.button {
-            button.image = NSImage(systemSymbolName: "sparkle.magnifyingglass", accessibilityDescription: "Ultima")
-            button.image?.isTemplate = true
-        }
-        let menu = NSMenu()
-        menu.delegate = self
-        statusItem.menu = menu
-        fans.setMenu(menu)
-    }
-
-    /// Rebuilt each time it opens, so it always reflects the current state.
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        menu.removeAllItems()
-        @discardableResult
-        func item(_ title: String, _ action: Selector, key: String = "") -> NSMenuItem {
-            let i = NSMenuItem(title: title, action: action, keyEquivalent: key)
-            i.target = self
-            menu.addItem(i)
-            return i
-        }
-        item("Open Command Bar", #selector(openCommandBar))
-
-        if let cpu = fans.thermals.cpu {
-            menu.addItem(.separator())
-            var line = "CPU \(Int(cpu.rounded()))°"
-            if let gpu = fans.thermals.gpu { line += "  ·  GPU \(Int(gpu.rounded()))°" }
-            if let fan = fans.fans.first { line += fan.rpm < 100 ? "  ·  Fan off" : "  ·  Fan \(Int(fan.rpm)) rpm" }
-            let info = NSMenuItem(title: line, action: nil, keyEquivalent: "")
-            info.isEnabled = false
-            menu.addItem(info)
-        }
-
-        menu.addItem(.separator())
-        if autoQuit.enabled {
-            if autoQuit.isPaused {
-                item("Resume Auto-Quit", #selector(resumeAutoQuit))
-            } else {
-                item("Pause Auto-Quit for 1 Hour", #selector(pauseAutoQuit))
-            }
-        }
-        menu.addItem(.separator())
-        item("Settings…", #selector(openSettingsFromMenu), key: ",")
-        item("Check for Updates…", #selector(checkForUpdates))
-        menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "Quit Ultima", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
-    }
-
-    @objc private func openCommandBar() { commandBar.show() }
-    @objc private func openSettingsFromMenu() { showSettings() }
-    @objc private func checkForUpdates() { updates.checkForUpdates() }
-    @objc private func pauseAutoQuit() { autoQuit.pause(for: 3600) }
-    @objc private func resumeAutoQuit() { autoQuit.resume() }
-
     // MARK: - Windows
 
     func showSettings(pane: SettingsView.Pane? = nil) {
         if settingsWindow == nil {
             let view = SettingsView(app: self, initialPane: pane)
-            settingsWindow = Self.makeWindow(title: "Ultima Settings", size: NSSize(width: 780, height: 580), content: view)
+            settingsWindow = Self.makeWindow(title: "Ultima Settings", size: NSSize(width: 780, height: 600), content: view)
         }
         present(settingsWindow!)
     }
@@ -211,7 +312,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard let self else { return }
                 self.preferences.hasOnboarded = true
                 self.onboardingWindow?.close()
-                self.island.startDownloadsIfEnabled()
+                self.startAfterOnboarding()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.commandBar.show() }
             }
             let w = Self.makeWindow(title: "Welcome to Ultima", size: NSSize(width: 560, height: 560), content: view)

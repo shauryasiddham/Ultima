@@ -104,7 +104,7 @@ struct OnboardingView: View {
                 tip("capsule.tophalf.filled", "Hover over the notch: music, timers (“timer 5m”), downloads and more")
                 tip("sparkles", "Type a question and press Tab to ask AI, on this Mac by default")
                 tip("moon.zzz", "Apps you leave idle can quit themselves, politely")
-                tip("fan", "Temperatures and fan speed live in the menu bar")
+                tip("slider.horizontal.3", "Volume, brightness, temperatures and fans live in the island too")
             }
             Text("Each one can be tuned or turned off in Settings.")
                 .font(Typography.caption)

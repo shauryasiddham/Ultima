@@ -84,7 +84,7 @@ public final class FanController: ObservableObject {
         profile = FanProfile(rawValue: defaults.string(forKey: "fanProfile") ?? "") ?? .automatic
         curve = FanCurve(startTemp: defaults.object(forKey: "fanCurveStart") as? Double ?? 65,
                          fullTemp: defaults.object(forKey: "fanCurveFull") as? Double ?? 90)
-        readout = Readout(rawValue: defaults.string(forKey: "fanReadout") ?? "") ?? .temperature
+        readout = Readout(rawValue: defaults.string(forKey: "fanReadout") ?? "") ?? .off
         heatAlerts = defaults.object(forKey: "heatAlerts") as? Bool ?? true
     }
 

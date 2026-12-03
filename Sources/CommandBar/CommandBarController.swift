@@ -48,9 +48,10 @@ public final class CommandBarController: NSObject {
     public init(services: CommandBarServices) {
         self.openSettings = services.openSettings
         var settingsHook: () -> Void = {}
-        let wrapped = CommandBarServices(usage: services.usage, clipboard: services.clipboard, snippets: services.snippets,
+        var wrapped = CommandBarServices(usage: services.usage, clipboard: services.clipboard, snippets: services.snippets,
                                          commands: services.commands, ai: services.ai, island: services.island,
                                          openSettings: { settingsHook() })
+        wrapped.appCommands = services.appCommands
         engine = SearchEngine(services: wrapped)
         super.init()
         settingsHook = { [weak self] in self?.hide(); self?.openSettings() }

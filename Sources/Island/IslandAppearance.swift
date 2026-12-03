@@ -47,6 +47,9 @@ public final class IslandAppearance: ObservableObject {
     @Published public var glow: Bool { didSet { defaults.set(glow, forKey: "islandGlow") } }
     @Published public var showSystem: Bool { didSet { defaults.set(showSystem, forKey: "islandShowSystem") } }
     @Published public var showQuickActions: Bool { didSet { defaults.set(showQuickActions, forKey: "islandShowQuick") } }
+    /// Seconds the pointer rests on the notch before the island opens, and after leaving before it closes.
+    @Published public var openDelay: Double { didSet { defaults.set(openDelay, forKey: "islandOpenDelay") } }
+    @Published public var closeDelay: Double { didSet { defaults.set(closeDelay, forKey: "islandCloseDelay") } }
 
     public init() {
         let d = UserDefaults.standard
@@ -57,6 +60,8 @@ public final class IslandAppearance: ObservableObject {
         glow = d.object(forKey: "islandGlow") as? Bool ?? true
         showSystem = d.object(forKey: "islandShowSystem") as? Bool ?? true
         showQuickActions = d.object(forKey: "islandShowQuick") as? Bool ?? true
+        openDelay = d.object(forKey: "islandOpenDelay") as? Double ?? 0.15
+        closeDelay = d.object(forKey: "islandCloseDelay") as? Double ?? 0.3
     }
 
     public var startColor: Color { Self.color(start) }

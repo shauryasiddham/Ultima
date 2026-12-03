@@ -1,4 +1,5 @@
 import SwiftUI
+import ApplicationServices
 import UltimaCore
 import SystemKit
 import CommandBar
@@ -10,12 +11,13 @@ import Island
 import AutoQuit
 import Fans
 
-/// One window, a few panes: General, Command Bar, Island, Fans, Auto-Quit, AI, Updates.
+/// One window, a few panes: General, Command Bar, Island, Controls, Fans, Auto-Quit, AI, Updates.
 struct SettingsView: View {
     enum Pane: String, CaseIterable, Identifiable {
         case general = "General"
         case commandBar = "Command Bar"
         case island = "Island"
+        case controls = "Controls"
         case fans = "Fans"
         case autoQuit = "Auto-Quit"
         case ai = "AI"
@@ -26,6 +28,7 @@ struct SettingsView: View {
             case .general: return "gearshape"
             case .commandBar: return "command"
             case .island: return "capsule.tophalf.filled"
+            case .controls: return "slider.horizontal.3"
             case .fans: return "fan"
             case .autoQuit: return "moon.zzz"
             case .ai: return "sparkles"
@@ -55,8 +58,13 @@ struct SettingsView: View {
                 case .commandBar: CommandBarPane(engine: app.commandBar.engine, clipboard: app.clipboard,
                                                  snippets: app.snippets, commands: app.customCommands)
                 case .island: IslandPane(island: app.island)
+                case .controls: ControlsPane(controls: app.island.controls, applyAccessibility: { app.applyAccessibilityFeatures() },
+                                             requestAccessibility: { app.requestAccessibility() })
                 case .fans: FansPane(fans: app.fans)
-                case .autoQuit: AutoQuitPane(manager: app.autoQuit)
+                case .autoQuit: AutoQuitPane(manager: app.autoQuit, quitOnClose: app.quitOnClose) {
+                    app.applyAccessibilityFeatures()
+                    if app.quitOnClose.enabled && !AXIsProcessTrusted() { app.requestAccessibility() }
+                }
                 case .ai: AIPane(ai: app.ai)
                 case .updates: UpdatesPane(updates: app.updates)
                 }

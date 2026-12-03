@@ -19,8 +19,22 @@ Answers come from Apple Intelligence on your Mac by default. Gemini (signed in w
 (signed in with your Claude account) can be chosen in Settings › AI. Nothing is sent until you ask.
 
 ### Dynamic Island
-Hover over the notch. It shows what's playing in Music or Spotify (with controls), timers, downloads, your next
-calendar event (optional), AI answers you send to it, and Ultima's own alerts. It hides when an app is full screen.
+Hover over the notch. It's where Ultima lives (there's no menu bar icon; open Ultima from Applications to get Settings,
+or type "Ultima Settings" in the command bar). Three pages, switched with the tab bar under it:
+- **Home:** clock, battery, music with controls, temperatures and fan modes, quick timers and shortcuts, downloads,
+  your next calendar event (optional), AI answers and Ultima's own alerts.
+- **Controls:** volume, display brightness and keyboard light sliders; microphone, Bluetooth, dark mode,
+  keep awake, cleaning mode and an internet speed test.
+- **Apps:** search, Ask AI, clipboard, a camera mirror, speed test, cleaning mode, pause Auto-Quit, updates, Settings, quit.
+
+The volume, brightness and keyboard-light keys show an animated slider in the island instead of Apple's pop-up
+(needs Accessibility). AirPods and other Bluetooth devices, the charger, low battery and USB drives get their own
+animations. Look (black, gradient or Liquid Glass, colors, transparency) and open/close timing are in Settings › Island.
+It hides when an app is full screen.
+
+### Controls
+- **Cleaning mode:** turns the keyboard off for a minute or two so you can wipe it; click Done in the island to finish.
+- **Bluetooth off while asleep:** back on as soon as the Mac wakes.
 
 ### Fans
 Temperatures and fan speed in the menu bar and Settings › Fans, and a warning when your Mac stays hot.
@@ -29,7 +43,9 @@ Ultima only ever raises fan speed within Apple's limits, and Apple's automatic c
 
 ### Auto-Quit
 Per-app rules: quit after N minutes with no windows, or N minutes unused. Apps are asked to quit normally
-(never forced), and the app in front or one playing sound is never touched. Pause it from the menu bar.
+(never forced), and the app in front or one playing sound is never touched. Pause it from the island's Apps page.
+**Quit on close** quits an app as soon as you close its last window (Finder, Music, Mail, Messages and others you
+choose are left alone).
 
 ## Building (on a Mac with Xcode)
 ```bash

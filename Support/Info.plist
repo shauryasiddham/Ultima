@@ -26,6 +26,8 @@
 	<key>SUAutomaticallyUpdate</key><false/>
 	<key>NSAppleEventsUsageDescription</key><string>Ultima uses this to run the commands you choose, like toggling dark mode or emptying the Trash.</string>
 	<key>NSContactsUsageDescription</key><string>Ultima searches your contacts when you type a name.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key><string>Ultima shows an animation with the battery level when your AirPods or other Bluetooth devices connect, and can turn Bluetooth off while your Mac sleeps.</string>
+	<key>NSCameraUsageDescription</key><string>Ultima's Mirror shows your camera in the Dynamic Island. Video stays on this Mac and stops when the island closes.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key><string>Ultima shows your next event in the Dynamic Island.</string>
 </dict>
 </plist>

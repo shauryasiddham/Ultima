@@ -31,7 +31,7 @@ let package = Package(
         // Feature: the command bar.
         .target(name: "CommandBar", dependencies: ["UltimaCore", "DesignSystem", "SystemKit", "Clipboard", "AI"], path: "Sources/CommandBar"),
         // Feature: the Dynamic Island.
-        .target(name: "Island", dependencies: ["UltimaCore", "DesignSystem", "AI"], path: "Sources/Island"),
+        .target(name: "Island", dependencies: ["UltimaCore", "DesignSystem", "SystemKit", "AI"], path: "Sources/Island"),
         // Feature: quit apps you've stopped using.
         .target(name: "AutoQuit", dependencies: ["UltimaCore"], path: "Sources/AutoQuit"),
         // Fan and temperature sensors (read-only for the app; shared with the fan helper).

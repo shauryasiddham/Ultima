@@ -15,6 +15,10 @@ only ever ask them to copy-paste a command or click something specific.
       the helper and `--fan-test` passes; result is stored in UserDefaults `fanControlVerified`.
 - [x] M8 AI (Apple on-device verified end to end; Gemini CLI installed but not signed in; Claude CLI not installed)
 - [x] M9 Polish + profiling (idle ≈0.25% CPU, ~62 MB RSS with the menu bar readout on)
+- [x] 1.1.0 Island redesign (rounded notch shape, dashboard, Appearance settings). Published.
+- [ ] 1.2.0 Island pages (Home/Controls/Apps tab bar), volume/brightness/keyboard HUD via media-key tap, cleaning mode,
+      Bluetooth off while asleep, device/charger/drive alerts, camera mirror, speed test, quit on close, open/close
+      delays, no menu bar icon. Needs the user to test: key takeover, keyboard light, cleaning, Bluetooth sleep, quit on close.
 
 ## Build & test
 The cloud session is Linux and cannot build macOS apps. Builds run on the user's Mac
@@ -26,7 +30,8 @@ The cloud session is Linux and cannot build macOS apps. Builds run on the user's
   the self-signed "Ultima Local Signing" cert. Designated requirement = identifier + cert leaf hash, stable.
 - Dev launch flags (Sources/Ultima/DevHooks.swift): `--show-command-bar --query "x" --move N --show-settings
   --show-onboarding --onboarding-step N --settings-pane "Command Bar" --island-demo --expand-island --ask "q" --wait N
-  --fan-test --autoquit-test BUNDLE_ID --snapshot DIR`. Any dev flag skips onboarding and the Downloads watcher (no prompts). Snapshots render Ultima's own windows to PNG (no Screen Recording needed;
+  --fan-test --autoquit-test BUNDLE_ID --island-page home|controls|apps|camera --hud volume|brightness|keyboard|mic
+  --device-demo --cleaning-demo --snapshot DIR`. `--cleaning-demo` only draws the banner; it never blocks the keyboard. Any dev flag skips onboarding and the Downloads watcher (no prompts). Snapshots render Ultima's own windows to PNG (no Screen Recording needed;
   vibrancy doesn't render in them). The remote session cannot run `screencapture`.
 
 ### Working across the two copies
@@ -86,8 +91,20 @@ No .xcodeproj: Package.swift is the project. Don't add SwiftPM *resources* to ta
   [Mn, Mx]); restores automatic on start, on signals, and 20 s after the last heartbeat; accepts only the console
   user's uid or root. Installed by `sudo …/Ultima.app/Contents/Resources/install-fan-helper.sh` (`--uninstall`),
   which verifies the helper's signature (identifier + cert leaf hash) first.
-- `Ultima` (app): AppDelegate wiring, status item, Preferences, Settings window (seven panes: General,
-  Command Bar, Island, Fans, Auto-Quit, AI, Updates; FeaturePanes.swift), Onboarding (four steps).
+- `SystemKit` also has SoundControl (CoreAudio volume/mute/mic + change listener), DisplayBrightness (private
+  DisplayServices via dlsym), KeyboardBacklight (private CoreBrightness KeyboardBrightnessClient, every selector checked
+  with responds(to:)), MediaKeyTap (CGEventTap on NX_SYSDEFINED only; swallows handled keys) and KeyboardBlocker
+  (cleaning mode; tap on key events, only while active).
+- `Island` also has SystemControls (sliders/toggles state, speed test via /usr/bin/networkQuality -c, cleaning mode,
+  Bluetooth off on willSleep / on at didWake with a crash-safe UserDefaults flag), DeviceSource (IOBluetooth connect/
+  disconnect notifications, battery via undocumented batteryPercent* keys guarded by responds(to:), IOPS power
+  notifications, NSWorkspace mounts) and IslandPages (HUDRow, CleaningRow, IslandTabBar, Controls/Apps/Camera pages).
+  The open island's hover area includes the tab bar under it. `IslandController.open()` pins it open (command bar).
+- `AutoQuit/QuitOnClose`: AXObserver per regular app (window created → watch its destroyed event); 0.9 s after the
+  last window closes, double-checks CG + AX window counts and audio, then `terminate()`. Exceptions in UserDefaults.
+- `Ultima` (app): AppDelegate wiring (no status item since 1.2; reopening the app shows Settings; Ultima's own actions
+  are AppCommands in the command bar), Preferences, Settings window (eight panes: General, Command Bar, Island,
+  Controls, Fans, Auto-Quit, AI, Updates; FeaturePanes.swift, ControlsPane.swift), Onboarding (four steps).
 
 Data lives in `~/Library/Application Support/Ultima/` (usage.json, clipboard.json, snippets.json, commands.json,
 autoquit.json). The app icon is drawn by scripts/make-icon.swift at build time (no binary art in the repo). Prefs in UserDefaults.
