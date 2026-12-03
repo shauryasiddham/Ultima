@@ -184,7 +184,7 @@ final class CalculatorTests: XCTestCase {
 final class UnitConverterTests: XCTestCase {
     func testLength() throws {
         let r = try XCTUnwrap(UnitConverter.convert("10 km to mi"))
-        XCTAssertEqual(r.value, 6.213711922, accuracy: 1e-6)
+        XCTAssertEqual(r.value, 6.21371, accuracy: 1e-9)
         XCTAssertEqual(r.toSymbol, "mi")
         XCTAssertEqual(try XCTUnwrap(UnitConverter.convert("12 inches in cm")).value, 30.48, accuracy: 1e-9)
         XCTAssertEqual(try XCTUnwrap(UnitConverter.convert("5 in in cm")).value, 12.7, accuracy: 1e-9)
@@ -198,7 +198,7 @@ final class UnitConverterTests: XCTestCase {
     func testOtherCategories() throws {
         XCTAssertEqual(try XCTUnwrap(UnitConverter.convert("1 gb to mb")).value, 1000, accuracy: 1e-9)
         XCTAssertEqual(try XCTUnwrap(UnitConverter.convert("2 hours in minutes")).value, 120, accuracy: 1e-9)
-        XCTAssertEqual(try XCTUnwrap(UnitConverter.convert("1 lb to g")).value, 453.59237, accuracy: 1e-6)
+        XCTAssertEqual(try XCTUnwrap(UnitConverter.convert("1 lb to g")).value, 453.592, accuracy: 1e-9)
         XCTAssertEqual(try XCTUnwrap(UnitConverter.convert("1 day to h")).value, 24, accuracy: 1e-9)
     }
 

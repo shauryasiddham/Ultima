@@ -28,7 +28,9 @@ final class FileSearch: NSObject {
             guard let self, gen == self.generation else { return }
             let tokens = trimmed.split(separator: " ").map(String.init)
             let parts = tokens.map { NSPredicate(format: "%K LIKE[cd] %@", NSMetadataItemFSNameKey, "*\(Self.escape($0))*") }
-            self.start(NSCompoundPredicate(andPredicateWithSubpredicates: parts), limit: 40, gen: gen, completion: completion)
+            // NSMetadataQuery rejects a compound predicate with only one part.
+            let predicate = parts.count == 1 ? parts[0] : NSCompoundPredicate(andPredicateWithSubpredicates: parts)
+            self.start(predicate, limit: 40, gen: gen, completion: completion)
         }
         pending = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.06, execute: work)

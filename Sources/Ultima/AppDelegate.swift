@@ -20,13 +20,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         applyHotKey()
         setUpStatusItem()
 
-        if !preferences.hasOnboarded {
+        // Dev launch flags (see DevHooks) skip onboarding so it can't steal focus from what's being checked.
+        if !preferences.hasOnboarded && !DevHooks.isActive {
             showOnboarding()
         }
-        // Debug hook used by scripts/smoke-test.sh to verify the panel without pressing keys.
-        if ProcessInfo.processInfo.arguments.contains("--show-command-bar") {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.commandBar.show() }
-        }
+        DevHooks.run(self)
     }
 
     /// Re-registers the global shortcut. Returns false if another app already owns it.

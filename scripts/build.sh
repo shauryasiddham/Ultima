@@ -26,16 +26,17 @@ done
 install_name_tool -add_rpath "@executable_path/../Frameworks" "$APP/Contents/MacOS/Ultima" 2>/dev/null || true
 
 # A stable signing identity keeps macOS permissions (Accessibility etc.) across updates.
-# Created once by scripts/setup-signing.sh; falls back to ad-hoc.
-if security find-identity -p codesigning 2>/dev/null | grep -q "$IDENTITY"; then
-  SIGN="$IDENTITY"
-else
-  SIGN="-"
-  echo "  (no '$IDENTITY' certificate; signing ad-hoc. Run scripts/setup-signing.sh once.)"
-fi
-echo "▸ Signing with: $SIGN"
+# Created once by scripts/setup-signing.sh; falls back to ad-hoc if it's missing.
+sign() {
+  codesign --force --sign "$IDENTITY" "$@" 2>/dev/null || {
+    echo "  (signing ad-hoc: run scripts/setup-signing.sh once for a stable identity)"
+    codesign --force --sign - "$@"
+  }
+}
+echo "▸ Signing…"
 for fw in "$APP"/Contents/Frameworks/*.framework; do
-  [ -e "$fw" ] && codesign --force --sign "$SIGN" "$fw"
+  [ -e "$fw" ] && sign "$fw"
 done
-codesign --force --sign "$SIGN" --identifier io.github.shauryasiddham.ultima "$APP"
+sign --identifier io.github.shauryasiddham.ultima "$APP"
+codesign -dvv "$APP" 2>&1 | grep -E "Authority|Signature=" || true
 echo "✓ Built $APP (v$VERSION, build $BUILD_NUMBER)"

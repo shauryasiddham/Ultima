@@ -13,7 +13,7 @@ struct OnboardingView: View {
 
     var body: some View {
         ZStack {
-            GlassBackground(.underWindowBackground)
+            GlassBackground(.underWindowBackground).ignoresSafeArea()
             VStack(spacing: 0) {
                 Group {
                     switch step {

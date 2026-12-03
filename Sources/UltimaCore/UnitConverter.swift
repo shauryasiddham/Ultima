@@ -23,7 +23,8 @@ public enum UnitConverter {
         let base = from.unit.converter.baseUnitValue(fromValue: parsed.value)
         let out = to.unit.converter.value(fromBaseUnitValue: base)
         guard out.isFinite else { return nil }
-        let tidy = Double(String(format: "%.10g", out)) ?? out
+        // Six significant digits: precise enough to be useful, short enough to read at a glance.
+        let tidy = Double(String(format: "%.6g", out)) ?? out
         return Result(value: tidy, fromValue: parsed.value, fromSymbol: from.symbol, toSymbol: to.symbol)
     }
 
@@ -74,8 +75,9 @@ public enum UnitConverter {
         add("mass", "kg", UnitMass.kilograms, ["kilo", "kilogram", "kgs"])
         add("mass", "g", UnitMass.grams, ["gram", "gr"])
         add("mass", "mg", UnitMass.milligrams, ["milligram"])
-        add("mass", "lb", UnitMass.pounds, ["lbs", "pound"])
-        add("mass", "oz", UnitMass.ounces, ["ounce"])
+        // Foundation rounds these; use the exact international definitions.
+        add("mass", "lb", UnitMass(symbol: "lb", converter: UnitConverterLinear(coefficient: 0.45359237)), ["lbs", "pound"])
+        add("mass", "oz", UnitMass(symbol: "oz", converter: UnitConverterLinear(coefficient: 0.028349523125)), ["ounce"])
         add("mass", "st", UnitMass.stones, ["stone"])
         add("mass", "t", UnitMass.metricTons, ["tonne", "metric ton"])
         // Temperature
