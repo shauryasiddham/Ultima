@@ -14,7 +14,16 @@ struct CommandBarView: View {
 
     static let rowHeight: CGFloat = 46
     static let answerHeight: CGFloat = 64
+    static let detailHeight: CGFloat = 132
     static let headerHeight: CGFloat = 26
+
+    static func height(for item: SearchItem) -> CGFloat {
+        switch item.style {
+        case .standard: return rowHeight
+        case .answer: return answerHeight
+        case .detail: return detailHeight
+        }
+    }
     static let maxListHeight: CGFloat = 8 * rowHeight + 12
 
     var body: some View {
@@ -45,7 +54,7 @@ struct CommandBarView: View {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 19, weight: .medium))
                 .foregroundStyle(Palette.textSecondary)
-            TextField("Search apps, files, settings, commands…", text: $engine.query)
+            TextField(engine.placeholder, text: $engine.query)
                 .textFieldStyle(.plain)
                 .font(Typography.searchField)
                 .focused($fieldFocused)
@@ -67,9 +76,9 @@ struct CommandBarView: View {
                         }
                         ResultRow(item: item,
                                   isSelected: index == engine.selectedIndex,
-                                  isConfirming: engine.confirmingID == item.id,
+                                  confirmation: engine.confirming?.id == item.id ? engine.confirming : nil,
                                   selectionSpace: selectionSpace)
-                            .frame(height: item.style == .answer ? Self.answerHeight : Self.rowHeight)
+                            .frame(height: Self.height(for: item))
                             .id(item.id)
                             .contentShape(Rectangle())
                             .onTapGesture {
@@ -104,7 +113,7 @@ struct CommandBarView: View {
         for item in engine.items {
             if let s = item.section, s != lastSection { h += Self.headerHeight }
             lastSection = item.section
-            h += item.style == .answer ? Self.answerHeight : Self.rowHeight
+            h += Self.height(for: item)
             if h > Self.maxListHeight { return Self.maxListHeight }
         }
         return h
@@ -136,17 +145,27 @@ struct CommandBarView: View {
 struct ResultRow: View {
     let item: SearchItem
     let isSelected: Bool
-    let isConfirming: Bool
+    let confirmation: SearchEngine.Confirmation?
     let selectionSpace: Namespace.ID
 
+    private var isConfirming: Bool { confirmation != nil }
+
     var body: some View {
-        HStack(spacing: Space.m) {
+        HStack(alignment: item.style == .detail ? .top : .center, spacing: Space.m) {
             icon
-            VStack(alignment: .leading, spacing: 1) {
+                .padding(.top, item.style == .detail ? Space.s + 2 : 0)
+            VStack(alignment: .leading, spacing: item.style == .detail ? 4 : 1) {
                 title
                     .lineLimit(1)
                     .truncationMode(.tail)
-                if let subtitle = isConfirming ? "Press ↩ again to confirm" : item.subtitle {
+                if item.style == .detail, let detail = item.detail {
+                    Text(detail)
+                        .font(Typography.rowSubtitle)
+                        .foregroundStyle(Palette.textSecondary)
+                        .lineLimit(5)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let subtitle = confirmation.map({ "Press \($0.keys) again to confirm · Esc to cancel" }) ?? item.subtitle {
                     Text(subtitle)
                         .font(Typography.rowSubtitle)
                         .foregroundStyle(isConfirming ? Palette.warning : Palette.textSecondary)
@@ -154,6 +173,7 @@ struct ResultRow: View {
                         .truncationMode(.middle)
                 }
             }
+            .padding(.vertical, item.style == .detail ? Space.s + 2 : 0)
             Spacer(minLength: Space.s)
             Text(item.kind)
                 .font(Typography.caption)

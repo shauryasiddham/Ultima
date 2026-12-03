@@ -20,14 +20,16 @@ let package = Package(
         .target(name: "DesignSystem", path: "Sources/DesignSystem"),
         // Thin wrappers over macOS system APIs (hotkeys, system actions, icons).
         .target(name: "SystemKit", dependencies: ["UltimaCore"], path: "Sources/SystemKit"),
+        // Feature: clipboard history (local only).
+        .target(name: "Clipboard", dependencies: ["UltimaCore"], path: "Sources/Clipboard"),
         // Feature: the command bar.
-        .target(name: "CommandBar", dependencies: ["UltimaCore", "DesignSystem", "SystemKit"], path: "Sources/CommandBar"),
+        .target(name: "CommandBar", dependencies: ["UltimaCore", "DesignSystem", "SystemKit", "Clipboard"], path: "Sources/CommandBar"),
         // Feature: auto-updates (Sparkle).
         .target(name: "Updates", dependencies: [.product(name: "Sparkle", package: "Sparkle")], path: "Sources/Updates"),
         // The app shell: menu bar item, settings, onboarding, wiring.
         .executableTarget(
             name: "Ultima",
-            dependencies: ["UltimaCore", "DesignSystem", "SystemKit", "CommandBar", "Updates"],
+            dependencies: ["UltimaCore", "DesignSystem", "SystemKit", "Clipboard", "CommandBar", "Updates"],
             path: "Sources/Ultima"
         ),
         .testTarget(name: "UltimaCoreTests", dependencies: ["UltimaCore"], path: "Tests/UltimaCoreTests"),

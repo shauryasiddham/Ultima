@@ -5,11 +5,19 @@ import SystemKit
 import CommandBar
 import DesignSystem
 import Updates
+import Clipboard
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let preferences = Preferences.shared
     let usage = UsageStore(fileURL: AppPaths.file("usage.json"))
     let updates = UpdateController()
+    let clipboard = ClipboardMonitor(fileURL: AppPaths.file("clipboard.json"))
+    let snippets = ListStore<Snippet>(fileURL: AppPaths.file("snippets.json"), defaults: [
+        Snippet(name: "Today's Date", keyword: "date", text: "{date}"),
+    ])
+    let customCommands = ListStore<CustomCommand>(fileURL: AppPaths.file("commands.json"), defaults: [
+        CustomCommand(name: "Focus Mode", script: "quit Messages\nquit Mail\nturn on dark mode"),
+    ])
     private(set) var commandBar: CommandBarController!
     private let hotKey = HotKey(id: 1)
     private var statusItem: NSStatusItem!
@@ -17,7 +25,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var onboardingWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        commandBar = CommandBarController(usage: usage, openSettings: { [weak self] in self?.showSettings() })
+        if preferences.clipboardHistory { clipboard.start() }
+        commandBar = CommandBarController(services: CommandBarServices(
+            usage: usage, clipboard: clipboard, snippets: snippets, commands: customCommands,
+            openSettings: { [weak self] in self?.showSettings() }))
         hotKey.onPress = { [weak self] in self?.commandBar.toggle() }
         applyHotKey()
         setUpStatusItem()
@@ -67,8 +78,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func showSettings() {
         if settingsWindow == nil {
-            let view = SettingsView(engine: commandBar.engine, updates: updates, applyHotKey: { [weak self] in self?.applyHotKey() ?? false })
-            settingsWindow = Self.makeWindow(title: "Ultima Settings", size: NSSize(width: 700, height: 480), content: view)
+            let view = SettingsView(engine: commandBar.engine, updates: updates, clipboard: clipboard,
+                                    snippets: snippets, commands: customCommands,
+                                    applyHotKey: { [weak self] in self?.applyHotKey() ?? false })
+            settingsWindow = Self.makeWindow(title: "Ultima Settings", size: NSSize(width: 760, height: 560), content: view)
         }
         present(settingsWindow!)
     }

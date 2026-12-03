@@ -15,6 +15,11 @@ final class Preferences: ObservableObject {
         didSet { defaults.set(hasOnboarded, forKey: "hasOnboarded") }
     }
 
+    /// Clipboard history is on by default; turning it off stops watching the clipboard immediately.
+    @Published var clipboardHistory: Bool {
+        didSet { defaults.set(clipboardHistory, forKey: "clipboardHistory") }
+    }
+
     private init() {
         if let data = defaults.data(forKey: "hotKey"), let combo = try? JSONDecoder().decode(KeyCombo.self, from: data) {
             hotKey = combo
@@ -22,6 +27,7 @@ final class Preferences: ObservableObject {
             hotKey = .optionSpace
         }
         hasOnboarded = defaults.bool(forKey: "hasOnboarded")
+        clipboardHistory = defaults.object(forKey: "clipboardHistory") as? Bool ?? true
     }
 
     // Launch at login is owned by macOS (System Settings › General › Login Items), so read it live.

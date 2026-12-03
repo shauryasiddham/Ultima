@@ -97,10 +97,59 @@ enum StaticCatalog {
                     keywords: ["power off", "turn off"], dangerous: true, perform: SystemActions.shutDown),
             Command(id: "cmd:logout", title: "Log Out", subtitle: "Apps are asked to quit normally first", symbol: "rectangle.portrait.and.arrow.right", tint: .orange,
                     keywords: ["sign out"], dangerous: true, perform: SystemActions.logOut),
+            Command(id: "cmd:wifi", title: "Toggle Wi-Fi", subtitle: "Turn Wi-Fi on or off", symbol: "wifi", tint: .blue,
+                    keywords: ["wireless", "internet"], dangerous: false, perform: { SystemToggles.setWiFi(nil) }),
+            Command(id: "cmd:bluetooth", title: "Toggle Bluetooth", subtitle: "Turn Bluetooth on or off", symbol: "dot.radiowaves.left.and.right", tint: .blue,
+                    keywords: ["airpods", "headphones"], dangerous: false, perform: { SystemToggles.setBluetooth(nil) }),
+            Command(id: "cmd:mute", title: "Toggle Mute", subtitle: "Silence or restore sound", symbol: "speaker.slash.fill", tint: .gray,
+                    keywords: ["sound", "volume", "audio"], dangerous: false, perform: { SystemToggles.setMuted(nil) }),
+            Command(id: "cmd:keepawake", title: "Keep Awake", subtitle: "Stop your Mac sleeping (run again to stop)", symbol: "cup.and.saucer.fill", tint: .brown,
+                    keywords: ["caffeinate", "no sleep", "awake"], dangerous: false, perform: SystemToggles.toggleKeepAwake),
+            Command(id: "cmd:hiddenfiles", title: "Toggle Hidden Files", subtitle: "Show or hide hidden files in Finder", symbol: "eye.fill", tint: .gray,
+                    keywords: ["dotfiles", "show hidden", "finder"], dangerous: false, perform: SystemToggles.toggleHiddenFiles),
+            Command(id: "cmd:eject", title: "Eject All Disks", subtitle: "Safely eject external drives", symbol: "eject.fill", tint: .gray,
+                    keywords: ["unmount", "usb", "drive"], dangerous: false, perform: SystemToggles.ejectAllDisks),
+            Command(id: "cmd:copyip", title: "Copy IP Address", subtitle: "Your address on this network", symbol: "network", tint: .blue,
+                    keywords: ["ip", "local address"], dangerous: false,
+                    perform: { if let ip = SystemToggles.localIPAddress() { Paster.setPlainText(ip) } }),
+            Command(id: "cmd:restartfinder", title: "Restart Finder", subtitle: "Fixes a stuck Finder", symbol: "face.smiling", tint: .blue,
+                    keywords: ["relaunch"], dangerous: false, perform: { SystemToggles.restartApp(bundleID: "com.apple.finder") }),
+            Command(id: "cmd:restartdock", title: "Restart Dock", subtitle: "Fixes a stuck Dock or Mission Control", symbol: "dock.rectangle", tint: .gray,
+                    keywords: ["relaunch", "mission control"], dangerous: false, perform: { SystemToggles.restartApp(bundleID: "com.apple.dock") }),
+            Command(id: "cmd:quitall", title: "Quit All Apps", subtitle: "Each app is asked to quit normally", symbol: "xmark.square.fill", tint: .red,
+                    keywords: ["close all", "close everything"], dangerous: true, perform: quitAllApps),
             Command(id: "cmd:ultima-settings", title: "Ultima Settings", subtitle: "Preferences for Ultima", symbol: "slider.horizontal.3", tint: .indigo,
                     keywords: ["preferences", "config"], dangerous: false, perform: openSettings),
             Command(id: "cmd:ultima-quit", title: "Quit Ultima", subtitle: "", symbol: "xmark.circle.fill", tint: .gray,
                     keywords: ["exit"], dangerous: false, perform: { NSApp.terminate(nil) }),
         ]
     }
+
+    /// Asks every regular app (except Finder and Ultima) to quit, so each can save its work.
+    static func quitAllApps() {
+        let me = ProcessInfo.processInfo.processIdentifier
+        for app in NSWorkspace.shared.runningApplications
+        where app.activationPolicy == .regular && app.processIdentifier != me && app.bundleIdentifier != "com.apple.finder" {
+            app.terminate()
+        }
+    }
+
+    /// Rows that switch the bar into a focused mode.
+    struct Mode {
+        let prefix: String
+        let title: String
+        let symbol: String
+        let tint: Color
+        let keywords: [String]
+    }
+
+    static let modes: [Mode] = [
+        Mode(prefix: "clip ", title: "Clipboard History", symbol: "doc.on.clipboard.fill", tint: .teal, keywords: ["paste", "copied"]),
+        Mode(prefix: "win ", title: "Switch Window", symbol: "macwindow.on.rectangle", tint: .blue, keywords: ["windows", "switcher"]),
+        Mode(prefix: "ps ", title: "Running Processes", symbol: "cpu.fill", tint: .orange, keywords: ["kill", "task manager", "activity"]),
+        Mode(prefix: "ports", title: "Ports in Use", symbol: "point.3.connected.trianglepath.dotted", tint: .purple, keywords: ["localhost", "server", "listening"]),
+        Mode(prefix: "define ", title: "Define a Word", symbol: "character.book.closed.fill", tint: .brown, keywords: ["dictionary", "meaning"]),
+        Mode(prefix: "snip ", title: "Snippets", symbol: "text.quote", tint: .teal, keywords: ["text", "templates"]),
+        Mode(prefix: "@", title: "Search Contacts", symbol: "person.crop.circle.fill", tint: .gray, keywords: ["people", "email", "phone"]),
+    ]
 }

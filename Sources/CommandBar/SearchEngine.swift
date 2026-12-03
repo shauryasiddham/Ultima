@@ -3,20 +3,49 @@ import SwiftUI
 import UltimaCore
 import SystemKit
 import DesignSystem
+import Clipboard
 
-/// Turns what you type into ranked rows. In-memory sources (apps, settings, commands, answers)
-/// are computed synchronously on every keystroke (well under a millisecond for a few hundred
-/// items); Spotlight file results stream in a moment later and merge in without moving your selection.
+/// Everything the command bar reads from or acts on, created once by the app.
+public struct CommandBarServices {
+    public let usage: UsageStore
+    public let clipboard: ClipboardMonitor
+    public let snippets: ListStore<Snippet>
+    public let commands: ListStore<CustomCommand>
+    public let openSettings: () -> Void
+
+    public init(usage: UsageStore, clipboard: ClipboardMonitor, snippets: ListStore<Snippet>,
+                commands: ListStore<CustomCommand>, openSettings: @escaping () -> Void) {
+        self.usage = usage
+        self.clipboard = clipboard
+        self.snippets = snippets
+        self.commands = commands
+        self.openSettings = openSettings
+    }
+}
+
+/// Turns what you type into ranked rows. In-memory sources (apps, settings, commands, snippets,
+/// bookmarks, contacts, answers) are ranked synchronously on every keystroke (well under a millisecond
+/// for a few thousand items); Spotlight file results stream in a moment later and merge in without
+/// moving your selection. Typing a mode word ("clip ", "win ", "ps ", "port ", "define ", "@")
+/// switches to a focused list.
 public final class SearchEngine: ObservableObject {
+    public struct Confirmation: Equatable {
+        public let id: String
+        public let trigger: SearchItem.Action.Trigger
+        public let keys: String
+    }
+
     @Published public var query: String = "" { didSet { if query != oldValue { queryChanged() } } }
     @Published public private(set) var items: [SearchItem] = []
     @Published public var selectedIndex: Int = 0
-    @Published public private(set) var confirmingID: String?
+    @Published public private(set) var confirming: Confirmation?
 
-    public let usage: UsageStore
+    public let services: CommandBarServices
+    public var usage: UsageStore { services.usage }
     public let apps = AppIndex()
     private let files = FileSearch()
-    private let openSettings: () -> Void
+    private let extras = PeopleAndBookmarks()
+    private let modeQueue = DispatchQueue(label: "ultima.modes", qos: .userInitiated)
 
     private struct Entry {
         let candidate: RankCandidate
@@ -26,10 +55,12 @@ public final class SearchEngine: ObservableObject {
     private var candidates: [RankCandidate] = []
     private var fileItems: [SearchItem] = []
 
-    public init(usage: UsageStore, openSettings: @escaping () -> Void) {
-        self.usage = usage
-        self.openSettings = openSettings
+    public init(services: CommandBarServices) {
+        self.services = services
         apps.onChange = { [weak self] in self?.rebuildEntries() }
+        extras.onChange = { [weak self] in self?.rebuildEntries() }
+        services.snippets.onChange = { [weak self] in self?.rebuildEntries() }
+        services.commands.onChange = { [weak self] in self?.rebuildEntries() }
         rebuildEntries()
     }
 
@@ -37,7 +68,8 @@ public final class SearchEngine: ObservableObject {
 
     public func prepareForShow() {
         apps.refreshIfStale()
-        confirmingID = nil
+        extras.refreshIfStale()
+        confirming = nil
         if query.isEmpty { queryChanged() } else { query = "" }
     }
 
@@ -47,13 +79,13 @@ public final class SearchEngine: ObservableObject {
 
     public func move(_ delta: Int) {
         guard !items.isEmpty else { return }
-        confirmingID = nil
+        confirming = nil
         selectedIndex = max(0, min(items.count - 1, selectedIndex + delta))
     }
 
     public func select(_ index: Int) {
         guard items.indices.contains(index) else { return }
-        if index != selectedIndex { confirmingID = nil }
+        if index != selectedIndex { confirming = nil }
         selectedIndex = index
     }
 
@@ -65,12 +97,14 @@ public final class SearchEngine: ObservableObject {
         let item = items[i]
         guard let action = item.action(for: trigger) ?? (trigger == .primary ? item.actions.first : nil) else { return false }
 
-        if item.needsConfirmation && trigger == .primary && confirmingID != item.id {
+        let needsConfirm = action.confirm || (item.needsConfirmation && trigger == .primary)
+        let pending = Confirmation(id: item.id, trigger: trigger, keys: action.keys.joined())
+        if needsConfirm && confirming != pending {
             selectedIndex = i
-            withAnimation(Motion.snappy) { confirmingID = item.id }
+            withAnimation(Motion.snappy) { confirming = pending }
             return false
         }
-        confirmingID = nil
+        confirming = nil
         if item.learns {
             let q = query
             usage.update { $0.recordOpen(id: item.id, query: q) }
@@ -79,7 +113,30 @@ public final class SearchEngine: ObservableObject {
         return !action.keepsOpen
     }
 
-    // MARK: - Alias support (used by Settings)
+    public func cancelConfirmation() {
+        withAnimation(Motion.snappy) { confirming = nil }
+    }
+
+    /// Placeholder for the search field, depending on the current mode.
+    public var placeholder: String {
+        switch QueryMode.parse(query) {
+        case .all: return "Search apps, files, settings, commands…"
+        case .clipboard: return "Search clipboard history…"
+        case .windows: return "Search open windows…"
+        case .processes: return "Search running processes…"
+        case .ports: return "Filter by port or process…"
+        case .define: return "Type a word…"
+        case .contacts: return "Search contacts…"
+        case .snippets: return "Search snippets…"
+        }
+    }
+
+    /// Switches into a mode, e.g. "clip ".
+    public func enter(_ prefix: String) {
+        query = prefix
+    }
+
+    // MARK: - Settings support
 
     public struct Target: Identifiable, Hashable {
         public let id: String
@@ -88,6 +145,7 @@ public final class SearchEngine: ObservableObject {
 
     public var aliasTargets: [Target] {
         entries.values
+            .filter { !$0.candidate.id.hasPrefix("bm:") && !$0.candidate.id.hasPrefix("person:") }
             .map { Target(id: $0.candidate.id, title: $0.candidate.title.original) }
             .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
     }
@@ -96,36 +154,76 @@ public final class SearchEngine: ObservableObject {
         entries[id]?.candidate.title.original
     }
 
+    public func contactsAccessChanged() {
+        extras.forceRefresh()
+    }
+
     // MARK: - Index
 
     private func rebuildEntries() {
         var map: [String: Entry] = [:]
+        func add(_ id: String, _ title: String, _ keywords: [String] = [], boost: Double, make: @escaping () -> SearchItem) {
+            map[id] = Entry(candidate: RankCandidate(id: id, title: title, keywords: keywords, kindBoost: boost), make: make)
+        }
 
         for app in apps.apps {
-            let id = app.id
-            map[id] = Entry(candidate: RankCandidate(id: id, title: app.name, keywords: AppIndex.keywords(for: app), kindBoost: 0.06)) {
-                Self.appItem(app)
-            }
+            add(app.id, app.name, AppIndex.keywords(for: app), boost: 0.06) { Self.appItem(app) }
         }
         for pane in StaticCatalog.panes {
             let id = "pane:" + pane.target
-            map[id] = Entry(candidate: RankCandidate(id: id, title: pane.title, keywords: pane.keywords + ["settings"], kindBoost: 0)) {
+            add(id, pane.title, pane.keywords + ["settings"], boost: 0) {
                 SearchItem(id: id, title: pane.title, subtitle: "System Settings", icon: .symbol(pane.symbol, pane.tint),
                            kind: "Settings", actions: [.init("Open") { NSWorkspace.shared.open(StaticCatalog.url(for: pane)) }])
             }
         }
-        for cmd in StaticCatalog.commands(openSettings: openSettings) {
-            map[cmd.id] = Entry(candidate: RankCandidate(id: cmd.id, title: cmd.title, keywords: cmd.keywords, kindBoost: 0.02)) {
+        for cmd in StaticCatalog.commands(openSettings: services.openSettings) {
+            add(cmd.id, cmd.title, cmd.keywords, boost: 0.02) {
                 var item = SearchItem(id: cmd.id, title: cmd.title, subtitle: cmd.subtitle.isEmpty ? nil : cmd.subtitle,
                                       icon: .symbol(cmd.symbol, cmd.tint), kind: "Command", actions: [.init("Run", perform: cmd.perform)])
                 item.needsConfirmation = cmd.dangerous
                 return item
             }
         }
+        for m in StaticCatalog.modes {
+            let id = "mode:" + m.prefix
+            add(id, m.title, m.keywords, boost: 0.03) { [weak self] in
+                var item = SearchItem(id: id, title: m.title, subtitle: "Type “\(m.prefix.trimmingCharacters(in: .whitespaces))” then a space",
+                                      icon: .symbol(m.symbol, m.tint), kind: "Mode",
+                                      actions: [.init("Open", keepsOpen: true) { self?.enter(m.prefix) }])
+                item.learns = true
+                return item
+            }
+        }
+        for s in services.snippets.items {
+            let id = "snip:" + s.id.uuidString
+            add(id, s.name, s.keyword.isEmpty ? [] : [s.keyword], boost: 0.01) { [weak self] in
+                self?.snippetItem(s) ?? SearchItem(id: id, title: s.name, icon: .symbol("text.quote", .teal), kind: "Snippet", actions: [])
+            }
+        }
+        for c in services.commands.items {
+            let id = "custom:" + c.id.uuidString
+            add(id, c.name, [], boost: 0.04) {
+                let count = c.parsed.count
+                return SearchItem(id: id, title: c.name, subtitle: "Your command · \(count) step\(count == 1 ? "" : "s")",
+                                  icon: .symbol("wand.and.stars", Palette.accent), kind: "Command",
+                                  actions: [.init("Run") { StepRunner.run(c) }])
+            }
+        }
+        for p in extras.people {
+            let id = "person:" + p.id
+            add(id, p.name, [p.organization] + p.emails, boost: -0.04) { Self.personItem(p) }
+        }
+        for b in extras.bookmarks {
+            let id = "bm:" + b.url.absoluteString
+            add(id, b.title, [b.url.host ?? ""], boost: -0.03) { Self.bookmarkItem(b) }
+        }
+
         entries = map
         candidates = map.values.map(\.candidate)
-        queryChanged()
+        if case .all = QueryMode.parse(query) { queryChanged() }
     }
+
+    // MARK: - Item builders
 
     static func appItem(_ app: AppIndex.App) -> SearchItem {
         let running = app.bundleID.flatMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0).first }
@@ -138,15 +236,68 @@ public final class SearchEngine: ObservableObject {
         if let running {
             // Polite quit: the app gets to ask about unsaved documents.
             actions.append(.init("Quit", .option) { running.terminate() })
+            if let id = app.bundleID {
+                actions.append(.init("Restart", .shift) { SystemToggles.restartApp(bundleID: id) })
+            }
         }
         return SearchItem(id: app.id, title: app.name, subtitle: running != nil ? "Running" : nil,
                           icon: .path(app.url.path), kind: "Application", actions: actions)
     }
 
+    private func snippetItem(_ s: Snippet) -> SearchItem {
+        let preview = s.text.replacingOccurrences(of: "\n", with: " ⏎ ")
+        let expand = { s.expanded(clipboard: NSPasteboard.general.string(forType: .string)) }
+        var item = SearchItem(id: "snip:" + s.id.uuidString, title: s.name,
+                              subtitle: preview.count > 90 ? String(preview.prefix(90)) + "…" : preview,
+                              icon: .symbol("text.quote", .teal), kind: s.keyword.isEmpty ? "Snippet" : "Snippet · \(s.keyword)",
+                              actions: [.init(Paster.canPaste ? "Paste" : "Copy") { Paster.paste(expand()) },
+                                        .init("Copy", .command) { Paster.setPlainText(expand()) }])
+        item.learns = true
+        return item
+    }
+
+    static func personItem(_ p: PeopleAndBookmarks.Person) -> SearchItem {
+        var actions: [SearchItem.Action] = [.init("Open in Contacts") {
+            if let url = URL(string: "addressbook://" + p.id) { NSWorkspace.shared.open(url) }
+        }]
+        if let email = p.emails.first {
+            actions.append(.init("Copy Email", .command) { Paster.setPlainText(email) })
+            actions.append(.init("Write Email", .shift) {
+                if let url = URL(string: "mailto:" + email) { NSWorkspace.shared.open(url) }
+            })
+        }
+        if let phone = p.phones.first { actions.append(.init("Copy Phone", .option) { Paster.setPlainText(phone) }) }
+        let sub = [p.organization, p.emails.first ?? p.phones.first ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+        return SearchItem(id: "person:" + p.id, title: p.name, subtitle: sub.isEmpty ? nil : sub,
+                          icon: .symbol("person.crop.circle.fill", .gray), kind: "Contact", actions: actions)
+    }
+
+    static func bookmarkItem(_ b: PeopleAndBookmarks.Bookmark) -> SearchItem {
+        SearchItem(id: "bm:" + b.url.absoluteString, title: b.title,
+                   subtitle: (b.url.host ?? b.url.absoluteString) + " · " + b.browser,
+                   icon: .symbol("bookmark.fill", .orange), kind: "Bookmark",
+                   actions: [
+                       .init("Open") {
+                           if let browser = NSWorkspace.shared.urlForApplication(withBundleIdentifier: b.browserBundleID) {
+                               NSWorkspace.shared.open([b.url], withApplicationAt: browser, configuration: NSWorkspace.OpenConfiguration())
+                           } else {
+                               NSWorkspace.shared.open(b.url)
+                           }
+                       },
+                       .init("Copy Link", .command) { Paster.setPlainText(b.url.absoluteString) },
+                   ])
+    }
+
     // MARK: - Query
 
     private func queryChanged() {
-        confirmingID = nil
+        confirming = nil
+        let mode = QueryMode.parse(query)
+        guard case .all = mode else {
+            files.cancel()
+            showMode(mode)
+            return
+        }
         let q = query.trimmingCharacters(in: .whitespaces)
         if q.isEmpty {
             showSuggestions()
@@ -253,6 +404,188 @@ public final class SearchEngine: ObservableObject {
         let home = NSHomeDirectory()
         let p = url.path
         return p.hasPrefix(home) ? "~" + p.dropFirst(home.count) : p
+    }
+
+    // MARK: - Modes
+
+    private func showMode(_ mode: QueryMode) {
+        let q = query
+        switch mode {
+        case .all:
+            return
+        case .clipboard(let f):
+            setModeItems(clipboardItems(f), empty: "Nothing in your clipboard history matches.")
+        case .snippets(let f):
+            setModeItems(snippetItems(f), empty: services.snippets.items.isEmpty
+                         ? "No snippets yet. Add some in Settings › Command Bar." : "No snippets match.")
+        case .define(let word):
+            setModeItems(defineItems(word), empty: "No definition found for “\(word)”.")
+        case .contacts(let f):
+            guard Permission.contacts.isGranted else {
+                setModeItems([permissionItem(.contacts)], empty: "")
+                return
+            }
+            let people = Self.fuzzyFilter(extras.people, f) { $0.name + " " + $0.organization }
+            setModeItems(people.map(Self.personItem), empty: "No contacts match.")
+        case .windows(let f):
+            guard Permission.accessibility.isGranted else {
+                setModeItems([permissionItem(.accessibility)], empty: "")
+                return
+            }
+            modeQueue.async { [weak self] in
+                let windows = WindowList.all()
+                DispatchQueue.main.async {
+                    guard let self, self.query == q else { return }
+                    let matched = Self.fuzzyFilter(windows, f) { $0.title + " " + $0.appName }
+                    self.setModeItems(matched.map(Self.windowItem), empty: "No windows match.")
+                }
+            }
+        case .processes(let f):
+            modeQueue.async { [weak self] in
+                let rows = SystemParsers.processes(fromPS: ProcessControl.listProcesses())
+                DispatchQueue.main.async {
+                    guard let self, self.query == q else { return }
+                    var matched = Self.fuzzyFilter(rows, f) { $0.name }
+                    if f.isEmpty { matched.sort { $0.cpu > $1.cpu } }
+                    self.setModeItems(matched.prefix(60).map(Self.processItem), empty: "No running process matches.")
+                }
+            }
+        case .ports(let f):
+            modeQueue.async { [weak self] in
+                let rows = SystemParsers.ports(fromLsofFields: ProcessControl.listListeningPorts())
+                DispatchQueue.main.async {
+                    guard let self, self.query == q else { return }
+                    let matched = f.isEmpty ? rows : rows.filter { String($0.port).hasPrefix(f) || $0.process.localizedCaseInsensitiveContains(f) }
+                    self.setModeItems(matched.map(Self.portItem), empty: f.isEmpty ? "Nothing is listening on a port." : "Nothing is listening on \(f).")
+                }
+            }
+        }
+    }
+
+    private func setModeItems(_ list: [SearchItem], empty: String) {
+        if list.isEmpty && !empty.isEmpty {
+            var placeholder = SearchItem(id: "empty", title: empty, icon: .symbol("magnifyingglass", .gray), kind: "", actions: [])
+            placeholder.learns = false
+            items = [placeholder]
+        } else {
+            items = list
+        }
+        selectedIndex = 0
+    }
+
+    /// Fuzzy-filters and sorts by match quality; an empty filter keeps the original order.
+    static func fuzzyFilter<T>(_ list: [T], _ filter: String, text: (T) -> String) -> [T] {
+        let f = filter.trimmingCharacters(in: .whitespaces)
+        guard !f.isEmpty else { return list }
+        let q = PreparedText(f)
+        return list.compactMap { item -> (T, Double)? in
+            FuzzyMatcher.match(q, in: PreparedText(text(item))).map { (item, $0.score) }
+        }
+        .sorted { $0.1 > $1.1 }
+        .map(\.0)
+    }
+
+    private func permissionItem(_ p: Permission) -> SearchItem {
+        var item = SearchItem(id: "permission:" + p.rawValue, title: "Allow \(p.title) access",
+                              subtitle: p.reason, icon: .symbol("lock.shield", Palette.accent), kind: "Permission",
+                              actions: [.init("Continue") { [weak self] in
+                                  Permissions.ensure(p) { self?.contactsAccessChanged() }
+                              }])
+        item.learns = false
+        return item
+    }
+
+    private func clipboardItems(_ filter: String) -> [SearchItem] {
+        let clipboard = services.clipboard
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .short
+        return clipboard.history.search(filter).prefix(100).map { entry in
+            let icon: SearchItem.Icon
+            switch entry.kind {
+            case .file: icon = .path(entry.text.components(separatedBy: "\n").first ?? entry.text)
+            case .link: icon = .symbol("link", .blue)
+            case .text: icon = .symbol("doc.plaintext", .gray)
+            }
+            let when = formatter.localizedString(for: entry.date, relativeTo: Date())
+            var item = SearchItem(id: "clip:" + entry.id.uuidString, title: entry.preview,
+                                  subtitle: [entry.sourceApp, when].compactMap { $0 }.joined(separator: " · "),
+                                  icon: icon, kind: entry.kind == .link ? "Link" : entry.kind == .file ? "File" : "Text",
+                                  actions: [
+                                      .init(Paster.canPaste ? "Paste" : "Copy") { Paster.paste(entry.text) },
+                                      .init("Copy", .command) { Paster.setPlainText(entry.text) },
+                                      .init("Delete", .option, keepsOpen: true) { [weak self] in
+                                          clipboard.remove(entry.id)
+                                          self?.queryChanged()
+                                      },
+                                  ])
+            item.learns = false
+            return item
+        }
+    }
+
+    private func snippetItems(_ filter: String) -> [SearchItem] {
+        Self.fuzzyFilter(services.snippets.items, filter) { $0.name + " " + $0.keyword }.map(snippetItem)
+    }
+
+    private func defineItems(_ word: String) -> [SearchItem] {
+        guard let def = DictionaryLookup.define(word) else { return [] }
+        let clean = def.replacingOccurrences(of: "\n", with: " ")
+        var item = SearchItem(id: "define:" + word, title: word, icon: .symbol("character.book.closed.fill", .brown),
+                              kind: "Dictionary", style: .detail,
+                              actions: [
+                                  .init("Open in Dictionary") {
+                                      let encoded = word.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? word
+                                      if let url = URL(string: "dict://" + encoded) { NSWorkspace.shared.open(url) }
+                                  },
+                                  .init("Copy Definition", .command) { Paster.setPlainText(def) },
+                              ])
+        item.detail = clean
+        item.learns = false
+        return [item]
+    }
+
+    static func windowItem(_ w: WindowList.Window) -> SearchItem {
+        var item = SearchItem(id: "win:\(w.pid):\(w.title)", title: w.title,
+                              subtitle: w.appName + (w.isMinimized ? " · Minimized" : ""),
+                              icon: w.appURL.map { .path($0.path) } ?? .symbol("macwindow", .gray), kind: "Window",
+                              actions: [
+                                  .init("Switch to Window") { w.focus() },
+                                  .init("Close Window", .command, confirm: true) { w.close() },
+                                  .init("Quit \(w.appName)", .option, confirm: true) { ProcessControl.quit(pid: w.pid) },
+                              ])
+        item.learns = false
+        return item
+    }
+
+    static func processItem(_ p: ProcessInfoRow) -> SearchItem {
+        let app = NSRunningApplication(processIdentifier: p.pid)
+        let cpu = p.cpu >= 10 ? String(format: "%.0f%%", p.cpu) : String(format: "%.1f%%", p.cpu)
+        var item = SearchItem(id: "proc:\(p.pid)", title: app?.localizedName ?? p.name,
+                              subtitle: "PID \(p.pid) · \(cpu) CPU · \(SystemParsers.formatMemory(p.memoryMB))",
+                              icon: app?.bundleURL.map { .path($0.path) } ?? .symbol("gearshape.2.fill", .gray), kind: "Process",
+                              actions: [
+                                  .init("Quit", confirm: true) { ProcessControl.quit(pid: p.pid) },
+                                  .init("Force Quit", .command, confirm: true) { ProcessControl.forceKill(pid: p.pid) },
+                                  .init("Copy PID", .option) { Paster.setPlainText(String(p.pid)) },
+                              ])
+        item.learns = false
+        return item
+    }
+
+    static func portItem(_ r: PortRow) -> SearchItem {
+        let scope = (r.address == "*" || r.address == "0.0.0.0" || r.address == "::") ? "open to your network" : "this Mac only"
+        var item = SearchItem(id: "port:\(r.pid):\(r.port)", title: ":\(r.port)  \(r.process)",
+                              subtitle: "PID \(r.pid) · \(scope)", icon: .symbol("point.3.connected.trianglepath.dotted", .purple),
+                              kind: "Port",
+                              actions: [
+                                  .init("Quit Process", confirm: true) { ProcessControl.quit(pid: r.pid) },
+                                  .init("Force Quit", .command, confirm: true) { ProcessControl.forceKill(pid: r.pid) },
+                                  .init("Open in Browser", .option) {
+                                      if let url = URL(string: "http://localhost:\(r.port)") { NSWorkspace.shared.open(url) }
+                                  },
+                              ])
+        item.learns = false
+        return item
     }
 }
 

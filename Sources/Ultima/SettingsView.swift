@@ -4,6 +4,7 @@ import SystemKit
 import CommandBar
 import DesignSystem
 import Updates
+import Clipboard
 
 /// One window, a few panes. Panes appear here only once their feature ships.
 struct SettingsView: View {
@@ -23,6 +24,9 @@ struct SettingsView: View {
 
     let engine: SearchEngine
     let updates: UpdateController
+    let clipboard: ClipboardMonitor
+    let snippets: ListStore<Snippet>
+    let commands: ListStore<CustomCommand>
     let applyHotKey: () -> Bool
     @State private var pane: Pane? = .general
 
@@ -36,14 +40,14 @@ struct SettingsView: View {
             Group {
                 switch pane ?? .general {
                 case .general: GeneralPane(applyHotKey: applyHotKey)
-                case .commandBar: CommandBarPane(engine: engine)
+                case .commandBar: CommandBarPane(engine: engine, clipboard: clipboard, snippets: snippets, commands: commands)
                 case .updates: UpdatesPane(updates: updates)
                 }
             }
             .formStyle(.grouped)
             .navigationTitle((pane ?? .general).rawValue)
         }
-        .frame(minWidth: 640, minHeight: 420)
+        .frame(minWidth: 700, minHeight: 500)
     }
 }
 
@@ -75,6 +79,11 @@ struct GeneralPane: View {
 
 struct CommandBarPane: View {
     let engine: SearchEngine
+    let clipboard: ClipboardMonitor
+    let snippets: ListStore<Snippet>
+    let commands: ListStore<CustomCommand>
+    @ObservedObject var prefs = Preferences.shared
+    @State private var confirmClear = false
     @State private var aliases: [(alias: String, id: String)] = []
     @State private var newAlias = ""
     @State private var newTarget: String = ""
@@ -122,6 +131,26 @@ struct CommandBarPane: View {
                     .foregroundStyle(Palette.textTertiary)
             }
 
+            SnippetsSection(store: snippets)
+            CustomCommandsSection(store: commands)
+
+            Section {
+                Toggle("Keep clipboard history", isOn: Binding(
+                    get: { prefs.clipboardHistory },
+                    set: { on in
+                        prefs.clipboardHistory = on
+                        if on { clipboard.start() } else { clipboard.stop() }
+                    }
+                ))
+                Button("Clear Clipboard History…") { confirmClear = true }
+            } header: {
+                Text("Clipboard")
+            } footer: {
+                Text("Type “clip ” in the command bar to search what you've copied. Stored only on this Mac; passwords from password managers are skipped.")
+                    .font(Typography.caption)
+                    .foregroundStyle(Palette.textTertiary)
+            }
+
             Section {
                 Button("Forget What Ultima Has Learned…") { confirmReset = true }
             } footer: {
@@ -133,6 +162,9 @@ struct CommandBarPane: View {
         .onAppear(perform: reload)
         .confirmationDialog("Forget learned rankings?", isPresented: $confirmReset) {
             Button("Forget", role: .destructive) { engine.usage.update { $0.forgetLearning() } }
+        }
+        .confirmationDialog("Clear clipboard history?", isPresented: $confirmClear) {
+            Button("Clear", role: .destructive) { clipboard.clear() }
         }
     }
 

@@ -11,6 +11,7 @@ public struct SearchItem: Identifiable {
     public enum Style {
         case standard
         case answer                       // big inline result (calculator, conversion)
+        case detail                       // title plus a few lines of text (definitions)
     }
 
     /// An action the row can perform. The first is the Return action; others are on modifiers.
@@ -19,13 +20,17 @@ public struct SearchItem: Identifiable {
         public let title: String
         public let trigger: Trigger
         public let perform: () -> Void
-        /// Keep the bar open afterwards (e.g. a copy that shows confirmation).
+        /// Keep the bar open afterwards (e.g. switching into a mode).
         public var keepsOpen = false
+        /// Ask for the same keys a second time before running (quitting, force quitting...).
+        public var confirm = false
 
-        public init(_ title: String, _ trigger: Trigger = .primary, keepsOpen: Bool = false, perform: @escaping () -> Void) {
+        public init(_ title: String, _ trigger: Trigger = .primary, keepsOpen: Bool = false, confirm: Bool = false,
+                    perform: @escaping () -> Void) {
             self.title = title
             self.trigger = trigger
             self.keepsOpen = keepsOpen
+            self.confirm = confirm
             self.perform = perform
         }
 
@@ -46,6 +51,8 @@ public struct SearchItem: Identifiable {
     public var kind: String
     public var style: Style = .standard
     public var section: String? = nil
+    /// Extra lines for `.detail` rows.
+    public var detail: String? = nil
     public var actions: [Action]
     public var titleMatches: [Int] = []
     public var score: Double = 0

@@ -45,10 +45,12 @@ public final class CommandBarController: NSObject {
     private var keyMonitor: Any?
     private var hideWork: DispatchWorkItem?
 
-    public init(usage: UsageStore, openSettings: @escaping () -> Void) {
-        self.openSettings = openSettings
+    public init(services: CommandBarServices) {
+        self.openSettings = services.openSettings
         var settingsHook: () -> Void = {}
-        engine = SearchEngine(usage: usage, openSettings: { settingsHook() })
+        let wrapped = CommandBarServices(usage: services.usage, clipboard: services.clipboard, snippets: services.snippets,
+                                         commands: services.commands, openSettings: { settingsHook() })
+        engine = SearchEngine(services: wrapped)
         super.init()
         settingsHook = { [weak self] in self?.hide(); self?.openSettings() }
 
@@ -131,7 +133,8 @@ public final class CommandBarController: NSObject {
 
         switch event.keyCode {
         case 53: // Escape
-            if !engine.query.isEmpty { engine.query = "" } else { hide() }
+            if engine.confirming != nil { engine.cancelConfirmation() }
+            else if !engine.query.isEmpty { engine.query = "" } else { hide() }
             return true
         case 125: // Down
             engine.move(flags.contains(.command) ? 1000 : 1); return true
