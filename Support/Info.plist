@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key><string>en</string>
+	<key>CFBundleExecutable</key><string>Ultima</string>
+	<key>CFBundleIconFile</key><string>AppIcon</string>
+	<key>CFBundleIdentifier</key><string>io.github.shauryasiddham.ultima</string>
+	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+	<key>CFBundleName</key><string>Ultima</string>
+	<key>CFBundleDisplayName</key><string>Ultima</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleShortVersionString</key><string>__VERSION__</string>
+	<key>CFBundleVersion</key><string>__BUILD__</string>
+	<key>LSMinimumSystemVersion</key><string>14.0</string>
+	<key>LSUIElement</key><true/>
+	<key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
+	<key>NSPrincipalClass</key><string>NSApplication</string>
+	<key>NSHighResolutionCapable</key><true/>
+	<key>NSSupportsAutomaticTermination</key><false/>
+	<key>NSHumanReadableCopyright</key><string>Ultima. Local-first, no tracking.</string>
+	<key>NSAppleEventsUsageDescription</key><string>Ultima uses this to run the commands you choose, like toggling dark mode or emptying the Trash.</string>
+	<key>NSContactsUsageDescription</key><string>Ultima searches your contacts when you type a name.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key><string>Ultima shows your next event in the Dynamic Island.</string>
+</dict>
+</plist>

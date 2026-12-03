@@ -1,0 +1,29 @@
+// swift-tools-version:5.10
+import PackageDescription
+
+// Ultima is built as a Swift package (no .xcodeproj to maintain).
+// scripts/build.sh turns the executable into a signed Ultima.app bundle.
+let package = Package(
+    name: "Ultima",
+    platforms: [.macOS(.v14)],
+    products: [
+        .executable(name: "Ultima", targets: ["Ultima"])
+    ],
+    targets: [
+        // Pure logic, no UI. Everything here is unit-tested.
+        .target(name: "UltimaCore", path: "Sources/UltimaCore"),
+        // Design tokens (color, type, spacing, motion) and shared components.
+        .target(name: "DesignSystem", path: "Sources/DesignSystem"),
+        // Thin wrappers over macOS system APIs (hotkeys, system actions, icons).
+        .target(name: "SystemKit", dependencies: ["UltimaCore"], path: "Sources/SystemKit"),
+        // Feature: the command bar.
+        .target(name: "CommandBar", dependencies: ["UltimaCore", "DesignSystem", "SystemKit"], path: "Sources/CommandBar"),
+        // The app shell: menu bar item, settings, onboarding, wiring.
+        .executableTarget(
+            name: "Ultima",
+            dependencies: ["UltimaCore", "DesignSystem", "SystemKit", "CommandBar"],
+            path: "Sources/Ultima"
+        ),
+        .testTarget(name: "UltimaCoreTests", dependencies: ["UltimaCore"], path: "Tests/UltimaCoreTests"),
+    ]
+)
