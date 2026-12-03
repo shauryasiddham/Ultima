@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(shasum *)",
+      "Bash(codesign -d *)",
+      "Bash(codesign -dv *)",
+      "Bash(codesign -dvv *)"
+    ]
+  }
+}
