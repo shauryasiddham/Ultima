@@ -19,7 +19,7 @@ only ever ask them to copy-paste a command or click something specific.
 - [x] 1.2.0 (published) Island pages (Home/Controls/Apps tab bar), volume/brightness/keyboard HUD via media-key tap, cleaning mode,
       Bluetooth off while asleep, device/charger/drive alerts, camera mirror, speed test, quit on close, open/close
       delays, no menu bar icon. User tested: keyboard light, cleaning, mirror work.
-- [x] 1.3.0 Fixed volume/brightness keys sticking (LevelStep: readbacks are slightly off-grid; SystemControls remembers
+- [x] 1.3.0 (published) Fixed volume/brightness keys sticking (LevelStep: readbacks are slightly off-grid; SystemControls remembers
       its last level for 4 s). Device alerts for any headphones/speakers/mice (DeviceIcon, battery from
       `system_profiler -json SPBluetoothDataType` via BluetoothReport), signal-ring ToastIcon, Settings previews.
       Settings › Island: Size (notch width/height ±, open width/height; `IslandAppearance.adjusted(_:)`), pop-up
