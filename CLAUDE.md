@@ -16,7 +16,7 @@ only ever ask them to copy-paste a command or click something specific.
 - [x] M8 AI (Apple on-device verified end to end; Gemini CLI installed but not signed in; Claude CLI not installed)
 - [x] M9 Polish + profiling (idle ≈0.25% CPU, ~62 MB RSS with the menu bar readout on)
 - [x] 1.1.0 Island redesign (rounded notch shape, dashboard, Appearance settings). Published.
-- [ ] 1.2.0 Island pages (Home/Controls/Apps tab bar), volume/brightness/keyboard HUD via media-key tap, cleaning mode,
+- [x] 1.2.0 (published) Island pages (Home/Controls/Apps tab bar), volume/brightness/keyboard HUD via media-key tap, cleaning mode,
       Bluetooth off while asleep, device/charger/drive alerts, camera mirror, speed test, quit on close, open/close
       delays, no menu bar icon. Needs the user to test: key takeover, keyboard light, cleaning, Bluetooth sleep, quit on close.
 
