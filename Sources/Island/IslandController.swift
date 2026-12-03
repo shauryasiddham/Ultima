@@ -24,7 +24,7 @@ public struct NotchGeometry: Equatable {
 }
 
 final class IslandPanel: NSPanel {
-    static let size = NSSize(width: 560, height: 420)
+    static let size = NSSize(width: 700, height: 600)
 
     init() {
         super.init(contentRect: NSRect(origin: .zero, size: Self.size),
@@ -40,6 +40,7 @@ final class IslandPanel: NSPanel {
         animationBehavior = .none
         isMovable = false
         hidesOnDeactivate = false
+        acceptsMouseMovedEvents = true   // so hover keeps tracking while the pointer is over the open island
     }
 
     override var canBecomeKey: Bool { false }
@@ -49,6 +50,7 @@ final class IslandPanel: NSPanel {
 /// Owns one island per display, hover expansion, and hiding while an app is full screen.
 public final class IslandController {
     public let model: IslandModel
+    public let appearance = IslandAppearance()
     public var allDisplays: Bool { didSet { UserDefaults.standard.set(allDisplays, forKey: "islandAllDisplays"); rebuild() } }
     public var enabled: Bool { didSet { UserDefaults.standard.set(enabled, forKey: "islandEnabled"); rebuild() } }
 
@@ -57,6 +59,8 @@ public final class IslandController {
     private var observers: [NSObjectProtocol] = []
     private var hoverWork: DispatchWorkItem?
     private var hiddenForFullScreen = Set<CGDirectDisplayID>()
+    /// After a button closes the island, it stays closed until the pointer leaves it.
+    private var holdClosed = false
 
     let nowPlaying: NowPlayingSource
     let calendar: CalendarSource
@@ -69,6 +73,10 @@ public final class IslandController {
         nowPlaying = NowPlayingSource(model: model)
         calendar = CalendarSource(model: model)
         downloads = DownloadsSource(model: model)
+        model.collapse = { [weak self] in
+            self?.holdClosed = true
+            self?.setExpanded(false)
+        }
     }
 
     public func start() {
@@ -141,7 +149,7 @@ public final class IslandController {
         for screen in screens {
             let geometry = NotchGeometry(screen: screen)
             let panel = IslandPanel()
-            let root = IslandView(model: model, geometry: geometry,
+            let root = IslandView(model: model, appearance: appearance, geometry: geometry,
                                   control: { NowPlayingSource.send($0, to: $1) })
             let host = NSHostingView(rootView: root)
             host.frame = NSRect(origin: .zero, size: IslandPanel.size)
@@ -159,12 +167,13 @@ public final class IslandController {
         guard let entry = panels.first(where: { NSMouseInRect(mouse, $0.screen.frame, false) }) else { return }
         let frame = entry.screen.frame
         // Fast exit: the island lives in the top band of the screen.
-        if mouse.y < frame.maxY - IslandPanel.size.height && !model.expanded { return }
-        let size = IslandView.size(for: model, geometry: entry.geometry)
+        if mouse.y < frame.maxY - IslandPanel.size.height && !model.expanded { holdClosed = false; return }
+        let size = IslandView.size(for: model, appearance: appearance, geometry: entry.geometry)
         let hit = NSRect(x: frame.midX - size.width / 2 - 6, y: frame.maxY - size.height - 6,
                          width: size.width + 12, height: size.height + 6)
         let inside = NSMouseInRect(mouse, hit, false)
-        let canExpand = entry.geometry.hasNotch || model.hasAnything
+        if !inside { holdClosed = false }
+        let canExpand = (entry.geometry.hasNotch || model.hasAnything) && !holdClosed
         if inside && !model.expanded && canExpand {
             hoverWork?.cancel()
             let work = DispatchWorkItem { [weak self] in self?.setExpanded(true) }

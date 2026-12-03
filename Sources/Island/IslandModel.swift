@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import EventKit
+import IOKit.ps
 import SwiftUI
 import UltimaCore
 import DesignSystem
@@ -58,7 +59,45 @@ public final class IslandModel: ObservableObject {
         public var location: String?
     }
 
+    /// Temperatures and fan, pushed in by the app from the fan monitor.
+    public struct SystemStatus: Equatable {
+        public var cpu: Double?
+        public var gpu: Double?
+        public var fanRPM: Double?
+        public var profile: FanProfile
+        public var helperInstalled: Bool
+
+        public init(cpu: Double? = nil, gpu: Double? = nil, fanRPM: Double? = nil, profile: FanProfile = .automatic, helperInstalled: Bool = false) {
+            self.cpu = cpu
+            self.gpu = gpu
+            self.fanRPM = fanRPM
+            self.profile = profile
+            self.helperInstalled = helperInstalled
+        }
+    }
+
+    public struct BatteryStatus: Equatable {
+        public var percent: Int
+        public var charging: Bool
+        public var onAC: Bool
+    }
+
+    /// Things the island's buttons ask the app to do.
+    public struct Actions {
+        public var setFanProfile: (FanProfile) -> Void = { _ in }
+        public var openCommandBar: () -> Void = {}
+        public var askAI: () -> Void = {}
+        public var toggleDarkMode: () -> Void = {}
+        public var lockScreen: () -> Void = {}
+        public init() {}
+    }
+
     @Published public var nowPlaying: NowPlaying?
+    @Published public var system = SystemStatus()
+    @Published public internal(set) var battery: BatteryStatus?
+    public var actions = Actions()
+    /// Closes the island (set by the controller).
+    var collapse: () -> Void = {}
     @Published public internal(set) var timers: [IslandTimer] = []
     @Published public internal(set) var activities: [Activity] = []
     @Published public internal(set) var toast: Toast?
@@ -94,8 +133,12 @@ public final class IslandModel: ObservableObject {
         ticker = t
     }
 
+    private var tickCount = 0
+
     private func tick() {
         now = Date()
+        tickCount += 1
+        if expanded && tickCount % 30 == 0 { refreshBattery() }
         let finished = timers.filter { $0.ends <= now }
         if !finished.isEmpty {
             withAnimation(Motion.island) { timers.removeAll { $0.ends <= now } }
@@ -114,7 +157,30 @@ public final class IslandModel: ObservableObject {
     }
 
     func expandedChanged() {
-        if expanded { now = Date(); startTicker() }
+        if expanded { now = Date(); refreshBattery(); startTicker() }
+    }
+
+    public func close() { collapse() }
+
+    func refreshBattery() {
+        let b = Self.readBattery()
+        if b != battery { battery = b }
+    }
+
+    /// The internal battery, from IOKit's power-source list (no permissions needed). nil on desktops.
+    static func readBattery() -> BatteryStatus? {
+        guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+              let list = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef] else { return nil }
+        for source in list {
+            guard let d = IOPSGetPowerSourceDescription(info, source)?.takeUnretainedValue() as? [String: Any],
+                  (d[kIOPSTypeKey] as? String) == kIOPSInternalBatteryType,
+                  let current = d[kIOPSCurrentCapacityKey] as? Int,
+                  let maximum = d[kIOPSMaxCapacityKey] as? Int, maximum > 0 else { continue }
+            return BatteryStatus(percent: min(100, current * 100 / maximum),
+                                 charging: d[kIOPSIsChargingKey] as? Bool ?? false,
+                                 onAC: (d[kIOPSPowerSourceStateKey] as? String) == kIOPSACPowerValue)
+        }
+        return nil
     }
 
     // MARK: Toasts

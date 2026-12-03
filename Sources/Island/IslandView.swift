@@ -4,28 +4,42 @@ import UltimaCore
 import DesignSystem
 import AI
 
-/// Black shape that grows out of the notch: flat top, soft outward flares, rounded bottom.
-struct IslandShape: Shape {
-    var bottomRadius: CGFloat
-    var flare: CGFloat = 7
+/// Grows out of the notch: soft concave shoulders at the top, smooth rounded corners at the bottom.
+public struct IslandShape: Shape {
+    public var bottomRadius: CGFloat
+    public var shoulder: CGFloat
 
-    var animatableData: CGFloat {
-        get { bottomRadius }
-        set { bottomRadius = newValue }
+    public init(bottomRadius: CGFloat, shoulder: CGFloat = 8) {
+        self.bottomRadius = bottomRadius
+        self.shoulder = shoulder
     }
 
-    func path(in rect: CGRect) -> Path {
-        let f = min(flare, rect.width / 4)
-        let r = min(bottomRadius, (rect.width - 2 * f) / 2, rect.height / 2)
+    public var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(bottomRadius, shoulder) }
+        set { bottomRadius = newValue.first; shoulder = newValue.second }
+    }
+
+    public func path(in rect: CGRect) -> Path {
+        let s = max(0, min(shoulder, rect.width / 6, rect.height / 3))
+        let r = max(0, min(bottomRadius, (rect.width - 2 * s) / 2, rect.height - s))
+        let k: CGFloat = 0.56   // close to a circle, slightly softer
         var p = Path()
         p.move(to: CGPoint(x: rect.minX, y: rect.minY))
-        p.addQuadCurve(to: CGPoint(x: rect.minX + f, y: rect.minY + f), control: CGPoint(x: rect.minX + f, y: rect.minY))
-        p.addLine(to: CGPoint(x: rect.minX + f, y: rect.maxY - r))
-        p.addQuadCurve(to: CGPoint(x: rect.minX + f + r, y: rect.maxY), control: CGPoint(x: rect.minX + f, y: rect.maxY))
-        p.addLine(to: CGPoint(x: rect.maxX - f - r, y: rect.maxY))
-        p.addQuadCurve(to: CGPoint(x: rect.maxX - f, y: rect.maxY - r), control: CGPoint(x: rect.maxX - f, y: rect.maxY))
-        p.addLine(to: CGPoint(x: rect.maxX - f, y: rect.minY + f))
-        p.addQuadCurve(to: CGPoint(x: rect.maxX, y: rect.minY), control: CGPoint(x: rect.maxX - f, y: rect.minY))
+        p.addCurve(to: CGPoint(x: rect.minX + s, y: rect.minY + s),
+                   control1: CGPoint(x: rect.minX + s * k, y: rect.minY),
+                   control2: CGPoint(x: rect.minX + s, y: rect.minY + s * (1 - k)))
+        p.addLine(to: CGPoint(x: rect.minX + s, y: rect.maxY - r))
+        p.addCurve(to: CGPoint(x: rect.minX + s + r, y: rect.maxY),
+                   control1: CGPoint(x: rect.minX + s, y: rect.maxY - r * (1 - k)),
+                   control2: CGPoint(x: rect.minX + s + r * (1 - k), y: rect.maxY))
+        p.addLine(to: CGPoint(x: rect.maxX - s - r, y: rect.maxY))
+        p.addCurve(to: CGPoint(x: rect.maxX - s, y: rect.maxY - r),
+                   control1: CGPoint(x: rect.maxX - s - r * (1 - k), y: rect.maxY),
+                   control2: CGPoint(x: rect.maxX - s, y: rect.maxY - r * (1 - k)))
+        p.addLine(to: CGPoint(x: rect.maxX - s, y: rect.minY + s))
+        p.addCurve(to: CGPoint(x: rect.maxX, y: rect.minY),
+                   control1: CGPoint(x: rect.maxX - s, y: rect.minY + s * (1 - k)),
+                   control2: CGPoint(x: rect.maxX - s * k, y: rect.minY))
         p.closeSubpath()
         return p
     }
@@ -33,66 +47,88 @@ struct IslandShape: Shape {
 
 struct IslandView: View {
     @ObservedObject var model: IslandModel
+    @ObservedObject var appearance: IslandAppearance
     let geometry: NotchGeometry
     let control: (NowPlayingSource.Command, IslandModel.NowPlaying.Player) -> Void
 
-    static let expandedWidth: CGFloat = 440
-    static let wing: CGFloat = 48
+    enum Layout {
+        static let expandedWidth: CGFloat = 600
+        static let wing: CGFloat = 46
+        static let compactShoulder: CGFloat = 6
+        static let openShoulder: CGFloat = 12
+        static let main: CGFloat = 108
+        static let quick: CGFloat = 38
+        static let toast: CGFloat = 54
+        static let answer: CGFloat = 170
+        static let row: CGFloat = 50
+        static let gap: CGFloat = 10
+        static let bottom: CGFloat = 16
+    }
+
+    static func headerHeight(_ g: NotchGeometry) -> CGFloat { max(g.height, 30) }
 
     /// The island's current size; also used by the controller for hover hit-testing.
-    static func size(for model: IslandModel, geometry g: NotchGeometry) -> CGSize {
+    static func size(for m: IslandModel, appearance a: IslandAppearance, geometry g: NotchGeometry) -> CGSize {
         let base = max(g.width, g.hasNotch ? 0 : 150)
-        if model.expanded {
-            return CGSize(width: max(expandedWidth, g.width + 160), height: g.height + expandedContentHeight(model) + 14)
+        if m.expanded {
+            return CGSize(width: max(Layout.expandedWidth, g.width + 320), height: expandedHeight(m, a, g))
         }
-        if model.toast != nil {
-            return CGSize(width: max(base + 2 * 110, 360), height: g.height + 50)
+        if m.toast != nil {
+            return CGSize(width: max(base + 260, 400), height: g.height + 58)
         }
-        if model.compact != .none {
-            return CGSize(width: base + 2 * wing + (model.compact == .timer || model.compact == .event ? 18 : 0), height: g.height)
+        if m.compact != .none {
+            let extra: CGFloat = (m.compact == .timer || m.compact == .event) ? 18 : 0
+            return CGSize(width: base + 2 * (Layout.wing + Layout.compactShoulder) + extra, height: g.height)
         }
         return CGSize(width: g.width, height: g.height)
     }
 
-    static func expandedContentHeight(_ m: IslandModel) -> CGFloat {
-        var h: CGFloat = 0
-        if m.toast != nil { h += 52 }
-        if m.answer != nil { h += 170 }
-        if m.nowPlaying != nil { h += 78 }
-        h += CGFloat(m.timers.count) * 40
-        h += CGFloat(m.activities.count) * 44
-        if m.nextEvent != nil { h += 46 }
-        if h == 0 { h = 58 }   // clock and date
-        return min(h, 380)
+    static func expandedHeight(_ m: IslandModel, _ a: IslandAppearance, _ g: NotchGeometry) -> CGFloat {
+        var h = headerHeight(g)
+        func add(_ x: CGFloat) { h += Layout.gap + x }
+        add(Layout.main)
+        if a.showQuickActions { add(Layout.quick) }
+        if m.toast != nil { add(Layout.toast) }
+        if m.answer != nil { add(Layout.answer) }
+        for _ in m.timers { add(Layout.row) }
+        for _ in m.activities { add(Layout.row) }
+        if m.nextEvent != nil { add(Layout.row) }
+        return min(h + Layout.bottom, 560)
     }
 
-    private var size: CGSize { Self.size(for: model, geometry: geometry) }
     private var visible: Bool { geometry.hasNotch || model.hasAnything || model.expanded }
 
     var body: some View {
+        let size = Self.size(for: model, appearance: appearance, geometry: geometry)
+        let open = model.expanded
+        let toast = !open && model.toast != nil
+        let radius: CGFloat = open ? 30 : (toast ? 24 : 13)
+        let shoulder: CGFloat = open ? Layout.openShoulder : (toast ? 10 : Layout.compactShoulder)
         VStack(spacing: 0) {
             ZStack(alignment: .top) {
-                IslandShape(bottomRadius: model.expanded ? 24 : (model.toast != nil ? 18 : 10))
-                    .fill(Color.black)
-                    .shadow(color: .black.opacity(model.expanded ? 0.35 : 0), radius: 18, y: 8)
-                if model.expanded {
-                    expandedContent
-                        .padding(.top, geometry.height + 4)
-                        .padding(.horizontal, 18)
-                        .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
-                } else if let toast = model.toast {
-                    toastRow(toast)
-                        .padding(.top, geometry.height + 2)
-                        .padding(.horizontal, 20)
-                        .transition(.opacity)
-                } else {
-                    compactContent
-                        .frame(height: geometry.height)
-                        .transition(.opacity)
+                IslandBackground(appearance: appearance, bottomRadius: radius, shoulder: shoulder,
+                                 emphasis: open || toast ? 1 : 0, notchHeight: geometry.height)
+                Group {
+                    if open {
+                        expandedContent
+                            .padding(.horizontal, Layout.openShoulder + 12)
+                            .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+                    } else if let t = model.toast {
+                        toastRow(t)
+                            .padding(.top, geometry.height + 6)
+                            .padding(.horizontal, 26)
+                            .transition(.opacity)
+                    } else {
+                        compactContent
+                            .frame(height: geometry.height)
+                            .padding(.horizontal, Layout.compactShoulder)
+                            .transition(.opacity)
+                    }
                 }
+                .frame(width: size.width, height: size.height, alignment: .top)
+                .clipShape(IslandShape(bottomRadius: radius, shoulder: shoulder))
             }
             .frame(width: size.width, height: size.height)
-            .clipped()
             .opacity(visible ? 1 : 0)
             .environment(\.colorScheme, .dark)
             Spacer(minLength: 0)
@@ -101,19 +137,19 @@ struct IslandView: View {
         .animation(Motion.adaptive(Motion.island), value: size)
     }
 
-    // MARK: Compact
+    // MARK: Compact (closed)
 
     @ViewBuilder private var compactContent: some View {
-        let side = Self.wing - 14
+        let side = Layout.wing - 10
         HStack(spacing: 0) {
             Group {
                 switch model.compact {
                 case .music:
-                    artwork(model.nowPlaying?.artwork, size: 22, radius: 5)
+                    artwork(model.nowPlaying?.artwork, size: 22, radius: 6)
                 case .timer:
                     Image(systemName: "timer").foregroundStyle(.orange)
                 case .answer:
-                    Image(systemName: "sparkles").foregroundStyle(Palette.accent)
+                    Image(systemName: "sparkles").foregroundStyle(appearance.gradient)
                 case .activity:
                     Image(systemName: model.activities.first?.symbol ?? "gearshape.2.fill").foregroundStyle(.blue)
                 case .event:
@@ -128,7 +164,7 @@ struct IslandView: View {
             Group {
                 switch model.compact {
                 case .music:
-                    Waveform(playing: model.nowPlaying?.isPlaying ?? false)
+                    Waveform(playing: model.nowPlaying?.isPlaying ?? false, colors: [appearance.startColor, .pink])
                 case .timer:
                     if let t = model.timers.min(by: { $0.ends < $1.ends }) {
                         Text(DurationText.clock(t.ends.timeIntervalSince(model.now)))
@@ -137,7 +173,7 @@ struct IslandView: View {
                     }
                 case .answer:
                     if model.answer?.isBusy == true { ProgressView().controlSize(.mini).tint(.white) }
-                    else { Image(systemName: "checkmark").foregroundStyle(.green) }
+                    else { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
                 case .activity:
                     if let p = model.activities.first?.progress { ProgressRing(progress: p) }
                     else { ProgressView().controlSize(.mini).tint(.white) }
@@ -154,7 +190,7 @@ struct IslandView: View {
             .font(.system(size: 13, weight: .semibold))
             .frame(width: side + (model.compact == .timer || model.compact == .event ? 18 : 0), alignment: .trailing)
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 12)
         .foregroundStyle(.white)
     }
 
@@ -163,8 +199,10 @@ struct IslandView: View {
     private func toastRow(_ t: IslandModel.Toast) -> some View {
         HStack(spacing: Space.m) {
             Image(systemName: t.symbol)
-                .font(.system(size: 18, weight: .semibold))
+                .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(t.tint)
+                .frame(width: 32, height: 32)
+                .background(Circle().fill(t.tint.opacity(0.18)))
             VStack(alignment: .leading, spacing: 1) {
                 Text(t.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                 if let s = t.subtitle {
@@ -181,96 +219,263 @@ struct IslandView: View {
         .frame(height: 44)
     }
 
-    // MARK: Expanded
+    // MARK: Open
 
     private var expandedContent: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if let t = model.toast { toastRow(t) }
-            if let answer = model.answer { AnswerCard(service: answer) { model.dismissAnswer() } }
-            if let np = model.nowPlaying { nowPlayingCard(np) }
-            ForEach(model.timers) { timer in
-                HStack {
-                    Image(systemName: "timer").foregroundStyle(.orange)
-                    Text(timer.label).font(.system(size: 13, weight: .medium))
-                    Spacer()
-                    Text(DurationText.clock(timer.ends.timeIntervalSince(model.now)))
-                        .font(.system(size: 17, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(.orange)
-                    Button { model.cancelTimer(timer.id) } label: { Image(systemName: "xmark.circle.fill") }
-                        .buttonStyle(.plain).foregroundStyle(.white.opacity(0.5))
-                }
-                .frame(height: 30)
+        VStack(spacing: Layout.gap) {
+            header.frame(height: Self.headerHeight(geometry))
+            HStack(spacing: Layout.gap) {
+                mediaCard
+                if appearance.showSystem { systemCard.frame(width: 212) }
             }
-            ForEach(model.activities) { a in
-                HStack(spacing: Space.m) {
-                    Image(systemName: a.symbol).foregroundStyle(.blue).font(.system(size: 16))
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack {
-                            Text(a.title).font(.system(size: 12, weight: .medium)).lineLimit(1)
-                            Spacer()
-                            if let d = a.detail { Text(d).font(.system(size: 11).monospacedDigit()).foregroundStyle(.white.opacity(0.55)) }
-                        }
-                        if let p = a.progress {
-                            ProgressView(value: p).tint(.blue)
-                        } else {
-                            ProgressView().progressViewStyle(.linear).tint(.blue)
-                        }
-                    }
-                }
-                .frame(height: 34)
+            .frame(height: Layout.main)
+            if appearance.showQuickActions { quickRow.frame(height: Layout.quick) }
+            if let t = model.toast {
+                toastRow(t).padding(.horizontal, 10).frame(height: Layout.toast).islandCard()
             }
-            if let e = model.nextEvent { eventRow(e) }
-            if model.answer == nil && model.nowPlaying == nil && model.timers.isEmpty && model.activities.isEmpty
-                && model.nextEvent == nil && model.toast == nil {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(model.now, format: .dateTime.hour().minute())
-                        .font(.system(size: 26, weight: .semibold).monospacedDigit())
-                    Text(model.now, format: .dateTime.weekday(.wide).month(.wide).day())
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.6))
-                    Spacer()
-                }
-                .frame(height: 44)
+            if let answer = model.answer {
+                AnswerCard(service: answer, accent: appearance.gradient) { model.dismissAnswer() }
+                    .padding(12)
+                    .frame(height: Layout.answer)
+                    .islandCard()
             }
+            ForEach(model.timers) { timerRow($0).frame(height: Layout.row) }
+            ForEach(model.activities) { activityRow($0).frame(height: Layout.row) }
+            if let e = model.nextEvent { eventRow(e).frame(height: Layout.row) }
+            Spacer(minLength: 0)
         }
+        .padding(.bottom, Layout.bottom)
         .foregroundStyle(.white)
     }
 
-    private func nowPlayingCard(_ np: IslandModel.NowPlaying) -> some View {
-        HStack(spacing: Space.m) {
-            artwork(np.artwork, size: 56, radius: 10)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(np.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
-                Text(np.artist).font(.system(size: 12)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
-                Text(np.player.rawValue).font(.system(size: 10, weight: .medium)).foregroundStyle(.white.opacity(0.35))
+    private var header: some View {
+        HStack(spacing: 8) {
+            Text(model.now, format: .dateTime.hour().minute())
+                .font(.system(size: 15, weight: .semibold).monospacedDigit())
+            Text(model.now, format: .dateTime.weekday(.abbreviated).day().month(.abbreviated))
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.white.opacity(0.55))
+            Spacer(minLength: geometry.width + 16)
+            if let t = model.system.cpu {
+                HStack(spacing: 3) {
+                    Image(systemName: "thermometer.medium").foregroundStyle(TempRing.color(t))
+                    Text("\(Int(t))°").monospacedDigit()
+                }
             }
-            Spacer(minLength: 0)
-            HStack(spacing: 14) {
-                controlButton("backward.fill") { control(.previous, np.player) }
-                controlButton(np.isPlaying ? "pause.fill" : "play.fill", size: 22) { control(.playpause, np.player) }
-                controlButton("forward.fill") { control(.next, np.player) }
+            if let b = model.battery {
+                HStack(spacing: 4) {
+                    Image(systemName: Self.batterySymbol(b))
+                        .foregroundStyle(b.charging || b.onAC ? .green : (b.percent <= 20 ? .red : .white))
+                    Text("\(b.percent)%").monospacedDigit()
+                }
             }
         }
-        .frame(height: 66)
+        .font(.system(size: 12, weight: .semibold))
     }
 
-    private func controlButton(_ symbol: String, size: CGFloat = 16, action: @escaping () -> Void) -> some View {
+    static func batterySymbol(_ b: IslandModel.BatteryStatus) -> String {
+        if b.charging { return "battery.100percent.bolt" }
+        switch b.percent {
+        case 88...: return "battery.100percent"
+        case 63..<88: return "battery.75percent"
+        case 38..<63: return "battery.50percent"
+        case 13..<38: return "battery.25percent"
+        default: return "battery.0percent"
+        }
+    }
+
+    // MARK: Media
+
+    private static let spotifyInstalled = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.spotify.client") != nil
+
+    private var mediaCard: some View {
+        Group {
+            if let np = model.nowPlaying {
+                HStack(spacing: 12) {
+                    artwork(np.artwork, size: 84, radius: 16)
+                        .shadow(color: .black.opacity(0.35), radius: 8, y: 4)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(np.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                        Text(np.artist).font(.system(size: 12)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+                        Spacer(minLength: 0)
+                        HStack(spacing: 18) {
+                            controlButton("backward.fill") { control(.previous, np.player) }
+                            controlButton(np.isPlaying ? "pause.fill" : "play.fill", size: 21) { control(.playpause, np.player) }
+                            controlButton("forward.fill") { control(.next, np.player) }
+                            Spacer(minLength: 0)
+                            Waveform(playing: np.isPlaying, colors: [appearance.startColor, .pink])
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+            } else {
+                HStack(spacing: 12) {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(appearance.gradient.opacity(0.55))
+                        .overlay(Image(systemName: "music.note").font(.system(size: 30, weight: .semibold)).foregroundStyle(.white.opacity(0.9)))
+                        .frame(width: 84, height: 84)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Nothing playing").font(.system(size: 14, weight: .semibold))
+                        Text("Music and Spotify show up here").font(.system(size: 11)).foregroundStyle(.white.opacity(0.55))
+                        Spacer(minLength: 0)
+                        HStack(spacing: 6) {
+                            Button("Music") { Self.openApp("com.apple.Music") }.buttonStyle(IslandButtonStyle())
+                            if Self.spotifyInstalled {
+                                Button("Spotify") { Self.openApp("com.spotify.client") }.buttonStyle(IslandButtonStyle())
+                            }
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .islandCard()
+    }
+
+    static func openApp(_ bundleID: String) {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return }
+        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+    }
+
+    // MARK: Temperatures and fan
+
+    private var systemCard: some View {
+        let s = model.system
+        return VStack(spacing: 9) {
+            HStack(spacing: 10) {
+                TempRing(label: "CPU", value: s.cpu)
+                TempRing(label: "GPU", value: s.gpu)
+                VStack(alignment: .leading, spacing: 1) {
+                    FanGlyph(spinning: (s.fanRPM ?? 0) >= 100)
+                    Text(Self.fanText(s.fanRPM)).font(.system(size: 12, weight: .semibold).monospacedDigit())
+                    Text("fan").font(.system(size: 9, weight: .semibold)).foregroundStyle(.white.opacity(0.5))
+                }
+                Spacer(minLength: 0)
+            }
+            HStack(spacing: 3) {
+                ForEach([FanProfile.automatic, .balanced, .max], id: \.self) { p in
+                    Button { model.actions.setFanProfile(p) } label: {
+                        Text(p.title)
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 22)
+                            .background(Capsule().fill(s.profile == p ? AnyShapeStyle(appearance.gradient) : AnyShapeStyle(Color.white.opacity(0.07))))
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(IslandPressStyle())
+                    .help(p == .automatic ? "Apple's automatic fan control" : (s.helperInstalled ? p.explanation : "Needs the fan helper (Settings › Fans)"))
+                }
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .islandCard()
+    }
+
+    static func fanText(_ rpm: Double?) -> String {
+        guard let rpm else { return "—" }
+        if rpm < 100 { return "Off" }
+        return rpm >= 1000 ? String(format: "%.1fk", rpm / 1000) : "\(Int(rpm))"
+    }
+
+    // MARK: Quick actions
+
+    private var quickRow: some View {
+        HStack(spacing: 8) {
+            ForEach([5, 15, 25], id: \.self) { m in
+                Button { model.startTimer(seconds: TimeInterval(m * 60), label: "") } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "timer").foregroundStyle(.orange)
+                        Text("\(m) min")
+                    }
+                    .font(.system(size: 12, weight: .semibold))
+                    .padding(.horizontal, 12)
+                    .frame(height: 32)
+                    .background(Capsule().fill(Color.white.opacity(0.08)))
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.07)))
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(IslandPressStyle())
+                .help("Start a \(m)-minute timer")
+            }
+            Spacer(minLength: 0)
+            quickAction("magnifyingglass", "Open the command bar") { model.close(); model.actions.openCommandBar() }
+            quickAction("sparkles", "Ask AI") { model.close(); model.actions.askAI() }
+            quickAction("circle.lefthalf.filled", "Switch light / dark mode") { model.actions.toggleDarkMode() }
+            quickAction("lock.fill", "Lock screen") { model.close(); model.actions.lockScreen() }
+        }
+    }
+
+    private func quickAction(_ symbol: String, _ help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: size, weight: .semibold)).frame(width: 28, height: 28).contentShape(Rectangle())
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .semibold))
+                .frame(width: 34, height: 34)
+                .background(Circle().fill(Color.white.opacity(0.08)))
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.07)))
+                .contentShape(Circle())
         }
         .buttonStyle(IslandPressStyle())
+        .help(help)
+    }
+
+    // MARK: Rows
+
+    private func timerRow(_ t: IslandModel.IslandTimer) -> some View {
+        let remaining = t.ends.timeIntervalSince(model.now)
+        return HStack(spacing: 12) {
+            Image(systemName: "timer").font(.system(size: 16, weight: .semibold)).foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(t.label).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                IslandBar(value: 1 - remaining / max(1, t.total), color: .orange)
+            }
+            Text(DurationText.clock(remaining))
+                .font(.system(size: 18, weight: .semibold).monospacedDigit())
+                .foregroundStyle(.orange)
+            Button { model.cancelTimer(t.id) } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 15)) }
+                .buttonStyle(.plain).foregroundStyle(.white.opacity(0.45))
+        }
+        .padding(.horizontal, 14)
+        .frame(maxHeight: .infinity)
+        .islandCard()
+    }
+
+    private func activityRow(_ a: IslandModel.Activity) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: a.symbol).font(.system(size: 16, weight: .semibold)).foregroundStyle(.blue)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text(a.title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                    Spacer()
+                    if let d = a.detail { Text(d).font(.system(size: 11).monospacedDigit()).foregroundStyle(.white.opacity(0.55)) }
+                }
+                if let p = a.progress {
+                    IslandBar(value: p, color: .blue)
+                } else {
+                    ProgressView().progressViewStyle(.linear).tint(.blue).frame(height: 4)
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .frame(maxHeight: .infinity)
+        .islandCard()
     }
 
     private func eventRow(_ e: IslandModel.Event) -> some View {
-        HStack(spacing: Space.m) {
-            RoundedRectangle(cornerRadius: 2).fill(Color(nsColor: e.color ?? .systemRed)).frame(width: 4, height: 30)
+        HStack(spacing: 12) {
+            RoundedRectangle(cornerRadius: 2).fill(Color(nsColor: e.color ?? .systemRed)).frame(width: 4, height: 28)
             VStack(alignment: .leading, spacing: 1) {
                 Text(e.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                 Text(eventTime(e)).font(.system(size: 11)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
             }
             Spacer()
+            Image(systemName: "calendar").foregroundStyle(.white.opacity(0.4))
         }
-        .frame(height: 36)
+        .padding(.horizontal, 14)
+        .frame(maxHeight: .infinity)
+        .islandCard()
     }
 
     private func eventTime(_ e: IslandModel.Event) -> String {
@@ -284,6 +489,13 @@ struct IslandView: View {
         return soon + range + (e.location.map { " · \($0)" } ?? "")
     }
 
+    private func controlButton(_ symbol: String, size: CGFloat = 15, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: size, weight: .semibold)).frame(width: 26, height: 26).contentShape(Rectangle())
+        }
+        .buttonStyle(IslandPressStyle())
+    }
+
     @ViewBuilder private func artwork(_ image: NSImage?, size: CGFloat, radius: CGFloat) -> some View {
         if let image {
             Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
@@ -292,21 +504,33 @@ struct IslandView: View {
         } else {
             RoundedRectangle(cornerRadius: radius, style: .continuous)
                 .fill(LinearGradient(colors: [Color.pink, Color.purple], startPoint: .topLeading, endPoint: .bottomTrailing))
-                .overlay(Image(systemName: "music.note").font(.system(size: size * 0.45, weight: .semibold)).foregroundStyle(.white))
+                .overlay(Image(systemName: "music.note").font(.system(size: size * 0.42, weight: .semibold)).foregroundStyle(.white))
                 .frame(width: size, height: size)
         }
+    }
+}
+
+extension View {
+    /// A soft frosted card inside the open island.
+    func islandCard(radius: CGFloat = 18) -> some View {
+        background(
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .fill(Color.white.opacity(0.07))
+                .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
+        )
     }
 }
 
 /// AI answer handed off from the command bar.
 struct AnswerCard: View {
     @ObservedObject var service: AIService
+    let accent: LinearGradient
     let dismiss: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Image(systemName: "sparkles").foregroundStyle(Palette.accent)
+                Image(systemName: "sparkles").foregroundStyle(accent)
                 Text(service.task?.title ?? "Answer").font(.system(size: 12, weight: .semibold)).lineLimit(1)
                 Spacer()
                 if service.isBusy { ProgressView().controlSize(.mini).tint(.white) }
@@ -327,7 +551,6 @@ struct AnswerCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled)
             }
-            .frame(height: 128)
         }
     }
 
@@ -338,15 +561,79 @@ struct AnswerCard: View {
     }
 }
 
+/// Temperature as a ring: green when cool, orange when warm, red when hot.
+struct TempRing: View {
+    let label: String
+    let value: Double?
+
+    static func color(_ t: Double) -> Color {
+        t < 60 ? .mint : (t < 80 ? .orange : .red)
+    }
+
+    var body: some View {
+        let v = value ?? 0
+        let fraction = value == nil ? 0 : min(1, max(0.04, (v - 25) / 75))
+        ZStack {
+            Circle().stroke(Color.white.opacity(0.12), lineWidth: 4)
+            Circle()
+                .trim(from: 0, to: fraction)
+                .stroke(Self.color(v), style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            VStack(spacing: -1) {
+                Text(value.map { "\(Int($0.rounded()))°" } ?? "—").font(.system(size: 12, weight: .bold).monospacedDigit())
+                Text(label).font(.system(size: 8, weight: .semibold)).foregroundStyle(.white.opacity(0.5))
+            }
+        }
+        .frame(width: 46, height: 46)
+    }
+}
+
+struct FanGlyph: View {
+    let spinning: Bool
+    @State private var angle = 0.0
+
+    var body: some View {
+        Image(systemName: "fan.fill")
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(.cyan)
+            .rotationEffect(.degrees(angle))
+            .onAppear { spin(spinning) }
+            .onChange(of: spinning) { _, s in spin(s) }
+    }
+
+    private func spin(_ on: Bool) {
+        if on {
+            withAnimation(.linear(duration: 1.4).repeatForever(autoreverses: false)) { angle = 360 }
+        } else {
+            withAnimation(.easeOut(duration: 0.6)) { angle = 0 }
+        }
+    }
+}
+
+struct IslandBar: View {
+    let value: Double
+    let color: Color
+    var body: some View {
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.12))
+                Capsule().fill(color).frame(width: max(4, g.size.width * min(1, max(0, value))))
+            }
+        }
+        .frame(height: 4)
+    }
+}
+
 struct Waveform: View {
     let playing: Bool
+    var colors: [Color] = [.pink, .orange]
     @State private var phase = false
 
     var body: some View {
         HStack(spacing: 2) {
             ForEach(0..<4, id: \.self) { i in
                 Capsule()
-                    .fill(LinearGradient(colors: [.pink, .orange], startPoint: .bottom, endPoint: .top))
+                    .fill(LinearGradient(colors: colors, startPoint: .bottom, endPoint: .top))
                     .frame(width: 3, height: playing ? (phase ? [10, 16, 7, 13][i] : [14, 6, 15, 8][i]) : 3)
             }
         }
@@ -375,9 +662,9 @@ struct IslandButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 11, weight: .semibold))
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4)
-            .background(Capsule().fill(Color.white.opacity(configuration.isPressed ? 0.25 : 0.15)))
+            .padding(.horizontal, 11)
+            .padding(.vertical, 5)
+            .background(Capsule().fill(Color.white.opacity(configuration.isPressed ? 0.25 : 0.14)))
             .foregroundStyle(.white)
     }
 }
@@ -386,7 +673,8 @@ struct IslandPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .foregroundStyle(.white)
-            .scaleEffect(configuration.isPressed ? 0.86 : 1)
+            .scaleEffect(configuration.isPressed ? 0.9 : 1)
+            .opacity(configuration.isPressed ? 0.8 : 1)
             .animation(Motion.snappy, value: configuration.isPressed)
     }
 }

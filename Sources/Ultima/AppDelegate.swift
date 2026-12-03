@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import Combine
 import UltimaCore
 import SystemKit
 import CommandBar
@@ -31,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private var settingsWindow: NSWindow?
     private var onboardingWindow: NSWindow?
+    private var cancellables = Set<AnyCancellable>()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if preferences.clipboardHistory { clipboard.start() }
@@ -49,6 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         applyHotKey()
         setUpStatusItem()
 
+        wireIsland(model)
         island.start()
         autoQuit.onQuit = { event in
             model.showToast(symbol: "moon.zzz.fill", tint: .indigo, title: "Quit \(event.appName)",
@@ -79,6 +82,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @discardableResult
     func applyHotKey() -> Bool {
         hotKey.register(preferences.hotKey)
+    }
+
+    // MARK: - Island
+
+    private func wireIsland(_ model: IslandModel) {
+        var actions = IslandModel.Actions()
+        actions.setFanProfile = { [weak self] profile in
+            guard let self else { return }
+            if profile != .automatic && !self.fans.helperReachable {
+                model.showToast(symbol: "fan.fill", tint: .cyan, title: "\(profile.title) needs the fan helper",
+                                subtitle: "Temperatures still show. Set it up in Settings › Fans.",
+                                actionTitle: "Open", duration: 6) { [weak self] in self?.showSettings(pane: .fans) }
+                return
+            }
+            self.fans.profile = profile
+        }
+        actions.openCommandBar = { [weak self] in self?.commandBar.show() }
+        actions.askAI = { [weak self] in self?.commandBar.show() }
+        actions.toggleDarkMode = { SystemActions.toggleDarkMode() }
+        actions.lockScreen = { SystemActions.lockScreen() }
+        model.actions = actions
+
+        // Temperatures and fan speed, rounded so the island only redraws when something visibly changes.
+        fans.$thermals.combineLatest(fans.$fans, fans.$profile, fans.$helperReachable)
+            .receive(on: RunLoop.main)
+            .sink { [weak model] thermals, fans, profile, helper in
+                let status = IslandModel.SystemStatus(
+                    cpu: thermals.cpu.map { $0.rounded() }, gpu: thermals.gpu.map { $0.rounded() },
+                    fanRPM: fans.first.map { ($0.rpm / 50).rounded() * 50 }, profile: profile, helperInstalled: helper)
+                if model?.system != status { model?.system = status }
+            }
+            .store(in: &cancellables)
     }
 
     // MARK: - Heat

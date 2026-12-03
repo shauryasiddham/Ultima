@@ -49,13 +49,57 @@ struct CommandToCopy: View {
 
 struct IslandPane: View {
     let island: IslandController
+    @ObservedObject var appearance: IslandAppearance
     @State private var enabled = true
     @State private var allDisplays = false
     @State private var calendar = false
     @State private var downloads = true
 
+    init(island: IslandController) {
+        self.island = island
+        _appearance = ObservedObject(wrappedValue: island.appearance)
+    }
+
     var body: some View {
         Form {
+            Section {
+                IslandPreview(appearance: appearance)
+                    .frame(height: 176)
+                    .listRowInsets(EdgeInsets())
+                Picker("Style", selection: $appearance.style) {
+                    ForEach(IslandAppearance.Style.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                LabeledContent("Colors") {
+                    HStack(spacing: 8) {
+                        ForEach(IslandAppearance.presets) { preset in
+                            Button { appearance.apply(preset) } label: {
+                                Circle()
+                                    .fill(LinearGradient(colors: [preset.startColor, preset.endColor], startPoint: .topLeading, endPoint: .bottomTrailing))
+                                    .frame(width: 22, height: 22)
+                                    .overlay(Circle().strokeBorder(Color.primary.opacity(appearance.isSelected(preset) ? 0.9 : 0), lineWidth: 2).padding(-3))
+                            }
+                            .buttonStyle(.plain)
+                            .help(preset.name)
+                        }
+                        Divider().frame(height: 18)
+                        ColorPicker("Start color", selection: appearance.startBinding, supportsOpacity: false).labelsHidden()
+                        ColorPicker("End color", selection: appearance.endBinding, supportsOpacity: false).labelsHidden()
+                    }
+                }
+                LabeledContent("Transparency") {
+                    HStack {
+                        Slider(value: Binding(get: { 1 - appearance.opacity }, set: { appearance.opacity = 1 - $0 }), in: 0...0.65)
+                        Text("\(Int(((1 - appearance.opacity) * 100).rounded()))%").monospacedDigit().frame(width: 40, alignment: .trailing)
+                    }
+                    .frame(maxWidth: 260)
+                }
+                Toggle("Glowing edge", isOn: $appearance.glow)
+            } header: {
+                Text("Appearance")
+            } footer: {
+                FormNote("Liquid Glass blurs whatever is behind the island (macOS 26 or later). The strip right next to the camera always stays black so the island blends into the notch.")
+            }
             Section {
                 Toggle("Show the island", isOn: $enabled)
                     .onChange(of: enabled) { _, v in island.enabled = v }
@@ -65,8 +109,9 @@ struct IslandPane: View {
                 FormNote("Hover over the notch to open it. It hides by itself when an app is full screen.")
             }
             Section {
-                LabeledContent("Music and Spotify") { Text("Always on").foregroundStyle(Palette.textSecondary) }
-                LabeledContent("Timers") { Text("Type “timer 5m” in the command bar").foregroundStyle(Palette.textSecondary) }
+                LabeledContent("Clock, battery and music") { Text("Always on").foregroundStyle(Palette.textSecondary) }
+                Toggle("Temperatures and fan profiles", isOn: $appearance.showSystem)
+                Toggle("Quick timers and actions", isOn: $appearance.showQuickActions)
                 Toggle("Next calendar event", isOn: $calendar)
                     .onChange(of: calendar) { _, v in island.showCalendar = v }
                 Toggle("Download progress", isOn: $downloads)
@@ -74,7 +119,7 @@ struct IslandPane: View {
             } header: {
                 Text("What it shows")
             } footer: {
-                FormNote("Calendar events stay on this Mac; macOS asks once for access when you turn it on. The island also shows Ultima's own events: AI answers, auto-quit, heat warnings. macOS doesn't let apps read other apps' notifications, so those can't appear here.")
+                FormNote("Calendar events stay on this Mac; macOS asks once for access when you turn it on. The island also shows Ultima's own events: timers, AI answers, auto-quit and heat warnings. macOS doesn't let apps read other apps' notifications, so those can't appear here.")
             }
         }
         .onAppear {
@@ -83,6 +128,58 @@ struct IslandPane: View {
             calendar = island.showCalendar && island.calendarAuthorized
             downloads = island.showDownloads
         }
+    }
+}
+
+/// A small mock of the open island over a pretend wallpaper, so style changes show instantly.
+struct IslandPreview: View {
+    @ObservedObject var appearance: IslandAppearance
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            LinearGradient(colors: [Color(red: 0.98, green: 0.62, blue: 0.45), Color(red: 0.45, green: 0.36, blue: 0.85), Color(red: 0.12, green: 0.55, blue: 0.75)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+                .overlay(alignment: .bottomLeading) {
+                    Circle().fill(Color.white.opacity(0.25)).frame(width: 120).offset(x: 40, y: 50)
+                }
+            ZStack(alignment: .top) {
+                IslandBackground(appearance: appearance, bottomRadius: 24, shoulder: 10, emphasis: 1, notchHeight: 22)
+                VStack(spacing: 8) {
+                    HStack {
+                        Text("9:41").font(.system(size: 11, weight: .semibold))
+                        Spacer()
+                        Image(systemName: "battery.75percent")
+                        Text("76%").font(.system(size: 10, weight: .semibold))
+                    }
+                    .frame(height: 22)
+                    HStack(spacing: 8) {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous).fill(appearance.gradient).frame(width: 52, height: 52)
+                            .overlay(Image(systemName: "music.note").foregroundStyle(.white))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Clair de Lune").font(.system(size: 11, weight: .semibold))
+                            Text("Debussy").font(.system(size: 10)).foregroundStyle(.white.opacity(0.6))
+                            HStack(spacing: 12) {
+                                Image(systemName: "backward.fill"); Image(systemName: "pause.fill"); Image(systemName: "forward.fill")
+                            }
+                            .font(.system(size: 10)).padding(.top, 4)
+                        }
+                        Spacer()
+                        Capsule().fill(appearance.gradient).frame(width: 54, height: 18)
+                            .overlay(Text("Silent").font(.system(size: 9, weight: .semibold)))
+                    }
+                    .padding(8)
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.07)))
+                }
+                .padding(.horizontal, 22)
+                .foregroundStyle(.white)
+                UnevenRoundedRectangle(cornerRadii: .init(bottomLeading: 8, bottomTrailing: 8), style: .continuous)
+                    .fill(Color.black).frame(width: 96, height: 22)   // the camera housing
+            }
+            .frame(width: 340, height: 128)
+            .environment(\.colorScheme, .dark)
+        }
+        .frame(maxWidth: .infinity)
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }
 
