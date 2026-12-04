@@ -27,7 +27,20 @@ fi
 codesign --verify --strict -R "$REQUIREMENT" "$SRC" || { echo "✗ The helper's signature doesn't match Ultima's. Not installing."; exit 1; }
 
 launchctl bootout system "$PLIST" 2>/dev/null || true
-mkdir -p /Library/PrivilegedHelperTools
+# Another app (an old fan tool) may have left a single file where the PrivilegedHelperTools folder belongs.
+# Keep it (nothing is deleted): turn the spot back into a folder and put that file inside under its own name.
+HELPERS=/Library/PrivilegedHelperTools
+if [ -e "$HELPERS" ] && [ ! -d "$HELPERS" ]; then
+  OTHER="$(codesign -dv "$HELPERS" 2>&1 | sed -n 's/^Identifier=//p')"
+  OTHER="${OTHER:-leftover-helper}"
+  mv "$HELPERS" "/Library/.ultima-moved-$OTHER"
+  mkdir -p "$HELPERS"
+  chown root:wheel "$HELPERS"
+  chmod 755 "$HELPERS"
+  mv "/Library/.ultima-moved-$OTHER" "$HELPERS/$OTHER"
+  echo "Moved another app's leftover helper file into $HELPERS/$OTHER"
+fi
+mkdir -p "$HELPERS"
 install -m 755 -o root -g wheel "$SRC" "$DEST"
 cat > "$PLIST" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
