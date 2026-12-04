@@ -151,8 +151,8 @@ public final class CommandBarController: NSObject {
                 if engine.performAI(trigger) { hide() } else { Haptics.tick() }
             } else if engine.perform(trigger) { hide() } else { Haptics.tick() }
             return true
-        case 48: // Tab: ask AI about what's typed
-            engine.askAI()
+        case 48: // Tab: Jarvis does what's typed (or the AI answers, if Jarvis is off)
+            if engine.askAssistant() { hide() } else { engine.askAI() }
             return true
         default:
             break

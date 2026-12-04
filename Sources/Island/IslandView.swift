@@ -75,6 +75,25 @@ struct IslandView: View {
         /// The tab bar floating under the open island (part of its hover area).
         static let tabBar: CGFloat = 40
         static let tabGap: CGFloat = 8
+        static let controlsWidget: CGFloat = 86
+        static let assistantWidget: CGFloat = 56
+    }
+
+    /// Height of one home widget.
+    static func widgetHeight(_ kind: IslandAppearance.HomeWidget, _ a: IslandAppearance) -> CGFloat {
+        switch kind {
+        case .music, .system: return Layout.main + CGFloat(a.openHeight)
+        case .timers, .actions: return Layout.quick
+        case .controls: return Layout.controlsWidget
+        case .calendar: return Layout.row
+        case .assistant: return Layout.assistantWidget
+        }
+    }
+
+    /// The home page's rows, skipping widgets with nothing to show (no upcoming event).
+    static func homeRows(_ m: IslandModel, _ a: IslandAppearance) -> [[IslandAppearance.HomeWidget]] {
+        let items = a.layout.filter { $0.enabled && ($0.kind != .calendar || m.nextEvent != nil) }
+        return WidgetLayout.rows(items.map { (id: $0.kind, compact: !$0.wide) })
     }
 
     static func headerHeight(_ g: NotchGeometry) -> CGFloat { max(g.height, 30) }
@@ -85,6 +104,9 @@ struct IslandView: View {
         let base = max(g.width, g.hasNotch ? 0 : 150)
         if m.expanded {
             return CGSize(width: max(CGFloat(a.openWidth), g.width + 320), height: expandedHeight(m, a, g))
+        }
+        if let s = m.assistant {
+            return CGSize(width: max(base + 340, 520), height: g.height + AssistantRow.height(s))
         }
         if m.cleaning != nil {
             return CGSize(width: max(base + 300, 460), height: g.height + Layout.cleaning)
@@ -114,12 +136,10 @@ struct IslandView: View {
         if m.toast != nil { add(Layout.toast) }
         switch m.page {
         case .home:
-            add(Layout.main + CGFloat(a.openHeight))
-            if a.showQuickActions { add(Layout.quick) }
+            for row in homeRows(m, a) { add(row.map { widgetHeight($0, a) }.max() ?? 0) }
             if m.answer != nil { add(Layout.answer) }
             for _ in m.timers { add(Layout.row) }
             for _ in m.activities { add(Layout.row) }
-            if m.nextEvent != nil { add(Layout.row) }
         case .controls:
             add(Layout.sliders)
             add(Layout.tiles)
@@ -137,7 +157,7 @@ struct IslandView: View {
         let size = Self.size(for: model, appearance: appearance, geometry: geometry)
         let open = model.expanded
         let notchHUD = model.hud.map { $0.kind != .mic && appearance.hudStyle == .wings } ?? false
-        let toast = !open && (model.toast != nil || (model.hud != nil && !notchHUD) || model.cleaning != nil)
+        let toast = !open && (model.toast != nil || (model.hud != nil && !notchHUD) || model.cleaning != nil || model.assistant != nil)
         let slim = !open && model.toast == nil && model.cleaning == nil && model.hud != nil && appearance.hudStyle == .slim && model.hud?.kind != .mic
         let radius: CGFloat = open ? 30 : (slim ? 14 : (toast ? 22 : 13))
         let shoulder: CGFloat = open ? Layout.openShoulder : (toast ? 10 : Layout.compactShoulder)
@@ -150,6 +170,10 @@ struct IslandView: View {
                         expandedContent
                             .padding(.horizontal, Layout.openShoulder + 12)
                             .transition(.islandContent(scale: 0.96))
+                    } else if let a = model.assistant {
+                        AssistantRow(state: a, appearance: appearance, voice: model.voice, answer: model.assistantAnswer)
+                            .padding(.top, geometry.height)
+                            .transition(.islandContent(scale: 0.92))
                     } else if let c = model.cleaning {
                         CleaningRow(cleaning: c, now: model.now, controls: controls, appearance: appearance)
                             .padding(.top, geometry.height + 3)
@@ -179,10 +203,17 @@ struct IslandView: View {
                 .frame(width: size.width, height: size.height, alignment: .top)
                 .clipShape(IslandShape(bottomRadius: radius, shoulder: shoulder))
             }
+            .overlay {
+                if !open, let a = model.assistant, a.phase == .listening || a.phase == .thinking {
+                    AssistantGlow(shape: IslandShape(bottomRadius: radius, shoulder: shoulder),
+                                  colors: [appearance.startColor, appearance.endColor], thinking: a.phase == .thinking)
+                        .transition(.opacity)
+                }
+            }
             .frame(width: size.width, height: size.height)
             .opacity(visible ? 1 : 0)
             .environment(\.colorScheme, .dark)
-            if open {
+            if open && appearance.hasTabs {
                 IslandTabBar(model: model, appearance: appearance)
                     .padding(.top, Layout.tabGap)
                     .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: -12)).combined(with: .scale(scale: 0.8, anchor: .top)),
@@ -300,12 +331,12 @@ struct IslandView: View {
 
     private var homePage: some View {
         VStack(spacing: Layout.gap) {
-            HStack(spacing: Layout.gap) {
-                mediaCard
-                if appearance.showSystem { systemCard.frame(width: 212) }
+            ForEach(Array(Self.homeRows(model, appearance).enumerated()), id: \.offset) { _, row in
+                HStack(spacing: Layout.gap) {
+                    ForEach(row, id: \.self) { kind in widget(kind, paired: row.count > 1) }
+                }
+                .frame(height: row.map { Self.widgetHeight($0, appearance) }.max() ?? 0)
             }
-            .frame(height: Layout.main + CGFloat(appearance.openHeight))
-            if appearance.showQuickActions { quickRow.frame(height: Layout.quick) }
             if let answer = model.answer {
                 AnswerCard(service: answer, accent: appearance.gradient) { model.dismissAnswer() }
                     .padding(12)
@@ -314,8 +345,61 @@ struct IslandView: View {
             }
             ForEach(model.timers) { timerRow($0).frame(height: Layout.row) }
             ForEach(model.activities) { activityRow($0).frame(height: Layout.row) }
-            if let e = model.nextEvent { eventRow(e).frame(height: Layout.row) }
         }
+    }
+
+    @ViewBuilder private func widget(_ kind: IslandAppearance.HomeWidget, paired: Bool) -> some View {
+        switch kind {
+        case .music:
+            mediaCard
+        case .system:
+            if paired { systemCard.frame(width: 212) } else { systemCard }
+        case .timers:
+            timersRow.frame(maxWidth: .infinity, alignment: .leading)
+        case .actions:
+            if paired { actionsRow.fixedSize() } else { actionsRow.frame(maxWidth: .infinity, alignment: .trailing) }
+        case .controls:
+            controlsWidget
+        case .calendar:
+            if let e = model.nextEvent { eventRow(e) }
+        case .assistant:
+            assistantWidget
+        }
+    }
+
+    private var controlsWidget: some View {
+        VStack(spacing: 10) {
+            IslandSlider(symbol: controls.muted ? "speaker.slash.fill" : "speaker.wave.3.fill",
+                         value: controls.muted ? 0 : controls.volume, available: controls.volumeAvailable,
+                         unavailable: "This output has no volume control", tint: appearance.gradient) { controls.setVolume($0) }
+            IslandSlider(symbol: "sun.max.fill", value: controls.brightness ?? 0, available: controls.brightness != nil,
+                         unavailable: "No built-in display", tint: LinearGradient(colors: [.orange, .yellow], startPoint: .leading, endPoint: .trailing)) {
+                controls.setBrightness($0)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .islandCard()
+    }
+
+    private var assistantWidget: some View {
+        Button { model.actions.toggleAssistant() } label: {
+            HStack(spacing: 12) {
+                JarvisOrb(voice: model.voice, phase: .answer, colors: [appearance.startColor, appearance.endColor])
+                    .frame(width: 30, height: 30)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Ask Jarvis").font(.system(size: 13, weight: .semibold))
+                    Text(model.actions.assistantHint()).font(.system(size: 11)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "mic.fill").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white.opacity(0.8))
+            }
+            .padding(.horizontal, 14)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .islandCard()
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(IslandPressStyle())
     }
 
     private var header: some View {
@@ -452,7 +536,7 @@ struct IslandView: View {
 
     // MARK: Quick actions
 
-    private var quickRow: some View {
+    private var timersRow: some View {
         HStack(spacing: 8) {
             ForEach([5, 15, 25], id: \.self) { m in
                 Button { model.startTimer(seconds: TimeInterval(m * 60), label: "") } label: {
@@ -470,9 +554,13 @@ struct IslandView: View {
                 .buttonStyle(IslandPressStyle())
                 .help("Start a \(m)-minute timer")
             }
-            Spacer(minLength: 0)
+        }
+    }
+
+    private var actionsRow: some View {
+        HStack(spacing: 8) {
             quickAction("magnifyingglass", "Open the command bar") { model.close(); model.actions.openCommandBar() }
-            quickAction("sparkles", "Ask AI") { model.close(); model.actions.askAI() }
+            quickAction("waveform", "Talk to Jarvis") { model.actions.toggleAssistant() }
             quickAction("circle.lefthalf.filled", "Switch light / dark mode") { model.actions.toggleDarkMode() }
             quickAction("lock.fill", "Lock screen") { model.close(); model.actions.lockScreen() }
         }

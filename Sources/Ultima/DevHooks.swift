@@ -19,6 +19,8 @@ import Island
 ///   --device-demo                show a "device connected" alert with a battery ring
 ///   --cleaning-demo              show the cleaning-mode banner (does NOT block the keyboard)
 ///   --ask "question"             open the command bar and ask the AI (Tab)
+///   --assistant "request"        give Jarvis a typed request (it really runs it; use harmless ones)
+///   --assistant-demo PHASE       show Jarvis in the island: listening, thinking, answer or confirm
 ///   --fan-test                   run the supervised fan-control test and print the result
 ///   --autoquit-test BUNDLE_ID    pretend an hour passed and run that one app's auto-quit rule
 ///   --onboarding-step N          open the welcome tour at step N (with --show-onboarding)
@@ -27,7 +29,7 @@ import Island
 enum DevHooks {
     static let args = ProcessInfo.processInfo.arguments
     static var isActive: Bool {
-        args.contains { $0.hasPrefix("--show-") || ["--snapshot", "--island-demo", "--expand-island", "--ask", "--fan-test", "--autoquit-test", "--hud", "--device-demo", "--cleaning-demo", "--island-page"].contains($0) }
+        args.contains { $0.hasPrefix("--show-") || ["--snapshot", "--island-demo", "--expand-island", "--ask", "--fan-test", "--autoquit-test", "--hud", "--device-demo", "--cleaning-demo", "--island-page", "--assistant", "--assistant-demo"].contains($0) }
     }
 
     static func value(_ flag: String) -> String? {
@@ -100,6 +102,15 @@ enum DevHooks {
                 app.commandBar.engine.query = q
                 app.commandBar.engine.askAI()
             }
+            delay += Double(value("--wait").flatMap(Double.init) ?? 8)
+        }
+        if let phase = value("--assistant-demo") {
+            let p: IslandModel.AssistantState.Phase = ["listening": .listening, "thinking": .thinking, "confirm": .confirm][phase] ?? .answer
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { app.jarvis.preview(p) }
+            delay += 1.0
+        }
+        if let q = value("--assistant") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { app.jarvis.ask(q) }
             delay += Double(value("--wait").flatMap(Double.init) ?? 8)
         }
         if args.contains("--fan-test") {

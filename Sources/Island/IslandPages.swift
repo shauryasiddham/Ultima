@@ -248,9 +248,11 @@ struct IslandTabBar: View {
     let appearance: IslandAppearance
     @Namespace private var ns
 
-    private let tabs: [(IslandModel.Page, String, String)] = [
-        (.home, "house.fill", "Home"), (.controls, "slider.horizontal.3", "Controls"), (.apps, "square.grid.2x2.fill", "Apps"),
-    ]
+    private var tabs: [(IslandModel.Page, String, String)] {
+        [(.home, "house.fill", "Home")]
+            + (appearance.showControlsPage ? [(.controls, "slider.horizontal.3", "Controls")] : [])
+            + (appearance.showAppsPage ? [(.apps, "square.grid.2x2.fill", "Apps")] : [])
+    }
 
     var body: some View {
         HStack(spacing: 4) {

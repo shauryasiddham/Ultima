@@ -83,11 +83,12 @@ public final class IslandController {
         devices = DeviceSource(model: model)
         controls.model = model
         model.onOpen = { [weak controls] in controls?.refresh() }
-        // Cleaning mode needs clicks on its Done button while the island is closed.
-        model.$cleaning.map { $0 != nil }.removeDuplicates().sink { [weak self] cleaning in
-            guard let self else { return }
-            for p in self.panels { p.panel.ignoresMouseEvents = !(cleaning || self.model.expanded) }
-        }.store(in: &cancellables)
+        // Cleaning mode's Done button and Jarvis's "Do it" need clicks while the island is closed.
+        Publishers.CombineLatest(model.$cleaning.map { $0 != nil }, model.$assistant.map { $0?.phase == .confirm })
+            .map { $0 || $1 }.removeDuplicates().sink { [weak self] clickable in
+                guard let self else { return }
+                for p in self.panels { p.panel.ignoresMouseEvents = !(clickable || self.model.expanded) }
+            }.store(in: &cancellables)
         appearance.$hudDuration.sink { [weak model] in model?.hudDuration = $0 }.store(in: &cancellables)
         model.collapse = { [weak self] in
             self?.holdClosed = true
@@ -224,7 +225,7 @@ public final class IslandController {
         if pinned && mouse.y < frame.maxY - IslandPanel.size.height { return }
         let size = IslandView.size(for: model, appearance: appearance, geometry: entry.geometry)
         // The open island also owns the tab bar floating under it.
-        let extra = model.expanded ? IslandView.Layout.tabGap + IslandView.Layout.tabBar + 6 : 0
+        let extra = model.expanded && appearance.hasTabs ? IslandView.Layout.tabGap + IslandView.Layout.tabBar + 6 : 0
         let hit = NSRect(x: frame.midX - size.width / 2 - 6, y: frame.maxY - size.height - extra - 6,
                          width: size.width + 12, height: size.height + extra + 6)
         let inside = NSMouseInRect(mouse, hit, false)
@@ -235,6 +236,7 @@ public final class IslandController {
         }
         if !inside { holdClosed = false }
         let canExpand = (entry.geometry.hasNotch || model.hasAnything) && !holdClosed && model.cleaning == nil
+            && (model.assistant == nil || model.assistant?.phase == .answer)
         if inside && !model.expanded && canExpand {
             hoverWork?.cancel()
             let work = DispatchWorkItem { [weak self] in self?.setExpanded(true) }
@@ -254,7 +256,8 @@ public final class IslandController {
         guard model.expanded != value else { return }
         if value { Haptics.tick() }
         withAnimation(Motion.adaptive(Motion.island)) { model.expanded = value }
-        for p in panels { p.panel.ignoresMouseEvents = !(value || model.cleaning != nil) }
+        let clickable = model.cleaning != nil || model.assistant?.phase == .confirm
+        for p in panels { p.panel.ignoresMouseEvents = !(value || clickable) }
     }
 
     /// Hides the island on any display where the frontmost app's window fills the whole screen.

@@ -12,6 +12,7 @@ import AI
 import Island
 import AutoQuit
 import Fans
+import Assistant
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let preferences = Preferences.shared
@@ -30,6 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let quitOnClose = QuitOnClose()
     let fans = FanController()
     private(set) var commandBar: CommandBarController!
+    private(set) var jarvis: Assistant!
     private let hotKey = HotKey(id: 1)
     private var settingsWindow: NSWindow?
     private var onboardingWindow: NSWindow?
@@ -53,6 +55,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             usage: usage, clipboard: clipboard, snippets: snippets, commands: customCommands, ai: ai, island: hooks,
             openSettings: { [weak self] in self?.showSettings() })
         services.appCommands = appCommands()
+        services.askAssistant = { [weak self] text in
+            guard let jarvis = self?.jarvis, jarvis.enabled else { return false }
+            jarvis.ask(text)
+            return true
+        }
         commandBar = CommandBarController(services: services)
         hotKey.onPress = { [weak self] in self?.commandBar.toggle() }
         applyHotKey()
@@ -62,6 +69,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         island.start()
         controls.allowPrompts = !DevHooks.isActive
         controls.start()
+
+        jarvis = Assistant(model: model, controls: controls)
+        jarvis.allowPrompts = !DevHooks.isActive
+        jarvis.setShowIsland { [weak self] page in self?.openIsland(page: page) }
 
         let showQuit: (AutoQuitManager.Event) -> Void = { [weak self] event in
             model.showToast(symbol: "moon.zzz.fill", tint: .indigo, title: "Quit \(event.appName)",
@@ -100,6 +111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Never leave the keyboard blocked or Bluetooth off.
         controls.shutDown()
         keyTap?.stop()
+        jarvis?.shutDown()
     }
 
     /// Opening Ultima again (from Applications or Spotlight) shows Settings, since there's no menu bar icon.
@@ -129,7 +141,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// if a feature needs it, then starts the features as soon as it's granted.
     func applyAccessibilityFeatures(ask: Bool = false) {
         let wantsKeys = controls.replaceSystemHUD
-        let wanted = wantsKeys || quitOnClose.enabled
+        let wanted = wantsKeys || quitOnClose.enabled || (jarvis.enabled && jarvis.talkKey != .off)
         if wantsKeys {
             if keyTap == nil { keyTap = MediaKeyTap { [weak self] key, isRepeat, fine in self?.handle(key, fine: fine) ?? false } }
             controls.setKeyTapActive(keyTap?.start() ?? false)
@@ -139,6 +151,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             controls.setKeyTapActive(false)
         }
         if quitOnClose.enabled { quitOnClose.start() } else { quitOnClose.stop() }
+        if !DevHooks.isActive { jarvis.start() }
 
         guard wanted, !AXIsProcessTrusted() else { return }
         let asked = UserDefaults.standard.bool(forKey: "askedAccessibilityForControls")
@@ -249,6 +262,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Ultima's own actions in the command bar (they used to live in the menu bar icon).
     private func appCommands() -> [AppCommand] {
         [
+            AppCommand(id: "jarvis", title: "Talk to Jarvis", subtitle: "Or hold your talk key anywhere", symbol: "waveform",
+                       tint: .purple, keywords: ["assistant", "siri", "voice", "ai", "ask"]) { [weak self] in
+                           DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self?.jarvis.startListening() } },
             AppCommand(id: "settings", title: "Ultima Settings", subtitle: "Change shortcuts, the island, fans and more", symbol: "gearshape.fill",
                        tint: .gray, keywords: ["preferences", "options", "ultima"]) { [weak self] in self?.showSettings() },
             AppCommand(id: "updates", title: "Check for Ultima Updates", subtitle: "", symbol: "arrow.triangle.2.circlepath",

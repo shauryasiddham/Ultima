@@ -172,9 +172,19 @@ struct IslandPane: View {
                 FormNote("How long the pointer rests on the notch before the island opens, and how long it waits after you move away before closing. Motion: Smooth glides with a hint of spring, Bouncy springs more, Snappy is quickest.")
             }
             Section {
-                LabeledContent("Clock, battery and music") { Text("Always on").foregroundStyle(Palette.textSecondary) }
-                Toggle("Temperatures and fan profiles", isOn: $appearance.showSystem)
-                Toggle("Quick timers and actions", isOn: $appearance.showQuickActions)
+                LayoutPreview(appearance: appearance)
+                ForEach(appearance.layout) { slot in
+                    WidgetRow(appearance: appearance, slot: slot)
+                }
+                Toggle("Controls page (sliders and switches)", isOn: $appearance.showControlsPage)
+                Toggle("Apps page (your open apps)", isOn: $appearance.showAppsPage)
+                Button("Reset Layout") { withAnimation(Motion.snappy) { appearance.resetLayout() } }
+            } header: {
+                Text("Layout")
+            } footer: {
+                FormNote("Switch widgets on or off and move them up or down. Small widgets sit side by side in pairs; wide ones take a whole row. The clock and battery are always at the top. With both pages off, the tab bar under the island disappears.")
+            }
+            Section {
                 Toggle("Next calendar event", isOn: $calendar)
                     .onChange(of: calendar) { _, v in island.showCalendar = v }
                 Toggle("Download progress", isOn: $downloads)
@@ -191,6 +201,96 @@ struct IslandPane: View {
             calendar = island.showCalendar && island.calendarAuthorized
             downloads = island.showDownloads
         }
+    }
+}
+
+/// One widget in Settings › Island › Layout: on/off, small or wide, move up or down.
+struct WidgetRow: View {
+    @ObservedObject var appearance: IslandAppearance
+    let slot: IslandAppearance.WidgetSlot
+
+    private var index: Int { appearance.layout.firstIndex { $0.kind == slot.kind } ?? 0 }
+    private func update(_ change: (inout IslandAppearance.WidgetSlot) -> Void) {
+        guard let i = appearance.layout.firstIndex(where: { $0.kind == slot.kind }) else { return }
+        withAnimation(Motion.snappy) { change(&appearance.layout[i]) }
+    }
+
+    var body: some View {
+        HStack(spacing: Space.m) {
+            Toggle(isOn: Binding(get: { slot.enabled }, set: { v in update { $0.enabled = v } })) {
+                Label(slot.kind.title, systemImage: slot.kind.symbol)
+            }
+            .toggleStyle(.checkbox)
+            Spacer()
+            Picker("", selection: Binding(get: { slot.wide }, set: { v in update { $0.wide = v } })) {
+                Text("Small").tag(false)
+                Text("Wide").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(width: 120)
+            .disabled(!slot.enabled)
+            HStack(spacing: 2) {
+                Button { withAnimation(Motion.snappy) { appearance.moveWidget(slot.kind, by: -1) } } label: { Image(systemName: "chevron.up") }
+                    .disabled(index == 0)
+                Button { withAnimation(Motion.snappy) { appearance.moveWidget(slot.kind, by: 1) } } label: { Image(systemName: "chevron.down") }
+                    .disabled(index == appearance.layout.count - 1)
+            }
+            .buttonStyle(.borderless)
+        }
+        .opacity(slot.enabled ? 1 : 0.55)
+    }
+}
+
+/// A small drawing of the open island with the current layout, so you can see the arrangement at a glance.
+struct LayoutPreview: View {
+    @ObservedObject var appearance: IslandAppearance
+
+    private var rows: [[IslandAppearance.HomeWidget]] {
+        WidgetLayout.rows(appearance.layout.filter(\.enabled).map { (id: $0.kind, compact: !$0.wide) })
+    }
+
+    var body: some View {
+        VStack(spacing: 5) {
+            HStack {
+                Text("9:41").font(.system(size: 9, weight: .semibold))
+                Spacer()
+                Capsule().fill(.black).frame(width: 70, height: 12)
+                Spacer()
+                Image(systemName: "battery.75").font(.system(size: 9))
+            }
+            .foregroundStyle(.white.opacity(0.7))
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                HStack(spacing: 5) {
+                    ForEach(row, id: \.self) { kind in
+                        HStack(spacing: 4) {
+                            Image(systemName: kind.symbol)
+                            Text(kind.title).lineLimit(1)
+                        }
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .frame(maxWidth: .infinity, minHeight: 22)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(.white.opacity(0.1)))
+                        .transition(.scale(scale: 0.8).combined(with: .opacity))
+                    }
+                }
+            }
+            if appearance.hasTabs {
+                HStack(spacing: 10) {
+                    Text("Home")
+                    if appearance.showControlsPage { Text("Controls") }
+                    if appearance.showAppsPage { Text("Apps") }
+                }
+                .font(.system(size: 8.5, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.5))
+            }
+        }
+        .padding(10)
+        .frame(width: 300)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color(white: 0.06)))
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 4)
+        .animation(Motion.snappy, value: appearance.layout)
     }
 }
 
@@ -344,14 +444,23 @@ struct FansPane: View {
                         Spacer()
                     }
                     if let result = fans.testResult { FormNote(result) }
-                    DisclosureGroup("Remove the helper") {
-                        CommandToCopy(command: FanController.uninstallCommand())
-                    }
+                    Button(fans.installing ? "Removing…" : "Remove Fan Helper") { fans.installHelper(uninstall: true) }
+                        .disabled(fans.installing)
                 } else {
-                    Text("Changing fan speed needs a tiny helper with administrator rights. Paste this into Terminal once (it asks for your Mac password):")
+                    Text("Changing fan speed needs a tiny helper with administrator rights. Click Install and enter your Mac password in the window that appears.")
                         .font(Typography.rowSubtitle)
-                    CommandToCopy(command: FanController.installCommand())
+                    HStack {
+                        Button(fans.installing ? "Installing…" : "Install Fan Helper") { fans.installHelper() }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(fans.installing)
+                        if fans.installing { ProgressView().controlSize(.small) }
+                        Spacer()
+                    }
+                    DisclosureGroup("Or use Terminal") {
+                        CommandToCopy(command: FanController.installCommand())
+                    }
                 }
+                if let message = fans.installMessage { FormNote(message) }
             } header: {
                 Text("Fan control")
             } footer: {

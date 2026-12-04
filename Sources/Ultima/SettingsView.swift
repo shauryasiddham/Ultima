@@ -11,13 +11,14 @@ import Island
 import AutoQuit
 import Fans
 
-/// One window, a few panes: General, Command Bar, Island, Controls, Fans, Auto-Quit, AI, Updates.
+/// One window, a few panes: General, Command Bar, Island, Controls, Jarvis, Fans, Auto-Quit, AI, Updates.
 struct SettingsView: View {
     enum Pane: String, CaseIterable, Identifiable {
         case general = "General"
         case commandBar = "Command Bar"
         case island = "Island"
         case controls = "Controls"
+        case jarvis = "Jarvis"
         case fans = "Fans"
         case autoQuit = "Auto-Quit"
         case ai = "AI"
@@ -29,6 +30,7 @@ struct SettingsView: View {
             case .commandBar: return "command"
             case .island: return "capsule.tophalf.filled"
             case .controls: return "slider.horizontal.3"
+            case .jarvis: return "waveform"
             case .fans: return "fan"
             case .autoQuit: return "moon.zzz"
             case .ai: return "sparkles"
@@ -61,6 +63,8 @@ struct SettingsView: View {
                 case .controls: ControlsPane(controls: app.island.controls, applyAccessibility: { app.applyAccessibilityFeatures() },
                                              requestAccessibility: { app.requestAccessibility() },
                                              previewDevice: { app.island.previewDeviceAlert() })
+                case .jarvis: JarvisPane(jarvis: app.jarvis, applyAccessibility: { app.applyAccessibilityFeatures() },
+                                         requestAccessibility: { app.requestAccessibility() })
                 case .fans: FansPane(fans: app.fans)
                 case .autoQuit: AutoQuitPane(manager: app.autoQuit, quitOnClose: app.quitOnClose) {
                     app.applyAccessibilityFeatures()

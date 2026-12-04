@@ -63,6 +63,24 @@ public final class IslandModel: ObservableObject {
         public var muted: Bool
     }
 
+    /// Jarvis, the voice assistant, while it listens, thinks, answers or asks before doing something risky.
+    public struct AssistantState: Equatable {
+        public enum Phase: Equatable { case listening, thinking, answer, confirm }
+        public var phase: Phase
+        /// What you said (live while listening).
+        public var transcript: String
+        /// What Jarvis says back, or the question it asks before a risky action.
+        public var reply: String
+        /// Things it just did ("Volume 30%", "Opened Safari"), shown as small chips.
+        public var done: [String]
+        public init(phase: Phase, transcript: String = "", reply: String = "", done: [String] = []) {
+            self.phase = phase
+            self.transcript = transcript
+            self.reply = reply
+            self.done = done
+        }
+    }
+
     /// Cleaning mode: the keyboard is ignored until `ends` (or Done).
     public struct Cleaning: Equatable {
         public var ends: Date
@@ -117,6 +135,9 @@ public final class IslandModel: ObservableObject {
         public var toggleAutoQuitPause: () -> Void = {}
         public var autoQuitPaused: () -> Bool = { false }
         public var quitUltima: () -> Void = {}
+        /// Starts or stops listening (the island's mic buttons).
+        public var toggleAssistant: () -> Void = {}
+        public var assistantHint: () -> String = { "" }
         public init() {}
     }
 
@@ -131,6 +152,11 @@ public final class IslandModel: ObservableObject {
     @Published public internal(set) var toast: Toast?
     @Published public internal(set) var hud: HUD?
     @Published public internal(set) var cleaning: Cleaning?
+    @Published public private(set) var assistant: AssistantState?
+    /// The microphone level while Jarvis listens. Separate, so only the orb redraws 20 times a second.
+    public let voice = VoiceLevel()
+    /// Answers the confirm question (set by the assistant).
+    public var assistantAnswer: (Bool) -> Void = { _ in }
     @Published public var page: Page = .home
     @Published public internal(set) var nextEvent: Event?
     @Published public internal(set) var answer: AIService?
@@ -211,6 +237,19 @@ public final class IslandModel: ObservableObject {
         startTicker()
     }
 
+    // MARK: Jarvis
+
+    /// Shows, updates or hides the assistant. Changing phase morphs the island; live text just updates.
+    public func setAssistant(_ state: AssistantState?) {
+        if state == nil || assistant == nil || assistant?.phase != state?.phase || assistant?.done != state?.done {
+            if state != nil && expanded { collapse() }
+            if state != nil { hud = nil }
+            withAnimation(Motion.island) { assistant = state }
+        } else if assistant != state {
+            withAnimation(Motion.content) { assistant = state }
+        }
+    }
+
     // MARK: Volume / brightness pop-up
 
     /// Seconds the pop-up stays after the last change (Settings › Island › Pop-ups).
@@ -229,6 +268,8 @@ public final class IslandModel: ObservableObject {
         hudWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + hudDuration, execute: work)
     }
+
+    public func refreshBatteryNow() { refreshBattery() }
 
     func refreshBattery() {
         let b = Self.readBattery()
@@ -337,7 +378,7 @@ public final class IslandModel: ObservableObject {
     }
 
     public var hasAnything: Bool {
-        answer != nil || !timers.isEmpty || nowPlaying != nil || !activities.isEmpty || nextEvent != nil || toast != nil ||
+        assistant != nil || answer != nil || !timers.isEmpty || nowPlaying != nil || !activities.isEmpty || nextEvent != nil || toast != nil ||
             hud != nil || cleaning != nil
     }
 }
@@ -627,5 +668,22 @@ final class DownloadsSource {
 
     static func format(_ bytes: Double) -> String {
         ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+    }
+}
+
+/// Microphone level for Jarvis's orb and waveform (0…1), plus a short history for the bars.
+public final class VoiceLevel: ObservableObject {
+    @Published public private(set) var level: Double = 0
+    @Published public private(set) var history: [Double] = Array(repeating: 0, count: 18)
+    public init() {}
+    public func push(_ value: Double) {
+        let v = min(1, max(0, value))
+        level = level * 0.4 + v * 0.6
+        history.removeFirst()
+        history.append(level)
+    }
+    public func reset() {
+        level = 0
+        history = Array(repeating: 0, count: history.count)
     }
 }

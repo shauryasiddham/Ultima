@@ -32,6 +32,11 @@ let package = Package(
         .target(name: "CommandBar", dependencies: ["UltimaCore", "DesignSystem", "SystemKit", "Clipboard", "AI"], path: "Sources/CommandBar"),
         // Feature: the Dynamic Island.
         .target(name: "Island", dependencies: ["UltimaCore", "DesignSystem", "SystemKit", "AI"], path: "Sources/Island"),
+        // Feature: Jarvis, the voice assistant (hold a key, speak; Claude Code CLI for hard requests).
+        .target(
+            name: "Assistant", dependencies: ["UltimaCore", "DesignSystem", "SystemKit", "Island"], path: "Sources/Assistant",
+            linkerSettings: [.unsafeFlags(["-Xlinker", "-weak_framework", "-Xlinker", "FoundationModels"])]
+        ),
         // Feature: quit apps you've stopped using.
         .target(name: "AutoQuit", dependencies: ["UltimaCore"], path: "Sources/AutoQuit"),
         // Fan and temperature sensors (read-only for the app; shared with the fan helper).
@@ -46,7 +51,7 @@ let package = Package(
         .executableTarget(
             name: "Ultima",
             dependencies: ["UltimaCore", "DesignSystem", "SystemKit", "Clipboard", "AI", "CommandBar", "Island",
-                           "AutoQuit", "Fans", "Updates"],
+                           "AutoQuit", "Fans", "Updates", "Assistant"],
             path: "Sources/Ultima"
         ),
         .testTarget(name: "UltimaCoreTests", dependencies: ["UltimaCore"], path: "Tests/UltimaCoreTests"),

@@ -86,6 +86,52 @@ public final class IslandAppearance: ObservableObject {
         }
     }
 
+    /// A widget on the open island's Home page.
+    public enum HomeWidget: String, CaseIterable, Codable, Identifiable {
+        case music, system, timers, actions, controls, calendar, assistant
+        public var id: String { rawValue }
+        public var title: String {
+            switch self {
+            case .music: return "Music"
+            case .system: return "Temperatures and fan"
+            case .timers: return "Quick timers"
+            case .actions: return "Quick actions"
+            case .controls: return "Volume and brightness"
+            case .calendar: return "Next event"
+            case .assistant: return "Jarvis"
+            }
+        }
+        public var symbol: String {
+            switch self {
+            case .music: return "music.note"
+            case .system: return "thermometer.medium"
+            case .timers: return "timer"
+            case .actions: return "bolt.fill"
+            case .controls: return "slider.horizontal.3"
+            case .calendar: return "calendar"
+            case .assistant: return "waveform"
+            }
+        }
+    }
+
+    public struct WidgetSlot: Codable, Equatable, Identifiable {
+        public var kind: HomeWidget
+        public var enabled: Bool
+        /// Wide widgets take a whole row; small ones sit side by side in pairs.
+        public var wide: Bool
+        public var id: String { kind.rawValue }
+        public init(_ kind: HomeWidget, enabled: Bool = true, wide: Bool = false) {
+            self.kind = kind
+            self.enabled = enabled
+            self.wide = wide
+        }
+    }
+
+    public static let defaultLayout: [WidgetSlot] = [
+        WidgetSlot(.music), WidgetSlot(.system), WidgetSlot(.timers), WidgetSlot(.actions),
+        WidgetSlot(.calendar, wide: true), WidgetSlot(.controls, enabled: false, wide: true), WidgetSlot(.assistant, enabled: false, wide: true),
+    ]
+
     private let defaults = UserDefaults.standard
 
     @Published public var style: Style { didSet { defaults.set(style.rawValue, forKey: "islandStyle") } }
@@ -117,6 +163,30 @@ public final class IslandAppearance: ObservableObject {
     @Published public var hudStyle: HUDStyle { didSet { defaults.set(hudStyle.rawValue, forKey: "islandHUDStyle") } }
     @Published public var hudColor: HUDColor { didSet { defaults.set(hudColor.rawValue, forKey: "islandHUDColor") } }
     @Published public var hudShowsPercent: Bool { didSet { defaults.set(hudShowsPercent, forKey: "islandHUDPercent") } }
+    /// Home page widgets in order (Settings › Island › Layout).
+    @Published public var layout: [WidgetSlot] {
+        didSet { if let d = try? JSONEncoder().encode(layout) { defaults.set(d, forKey: "islandLayout") } }
+    }
+    /// Pages in the tab bar under the open island (Home is always there).
+    @Published public var showControlsPage: Bool { didSet { defaults.set(showControlsPage, forKey: "islandControlsPage") } }
+    @Published public var showAppsPage: Bool { didSet { defaults.set(showAppsPage, forKey: "islandAppsPage") } }
+    public var hasTabs: Bool { showControlsPage || showAppsPage }
+
+    public func slot(_ kind: HomeWidget) -> WidgetSlot? { layout.first { $0.kind == kind && $0.enabled } }
+
+    public func moveWidget(_ kind: HomeWidget, by offset: Int) {
+        guard let i = layout.firstIndex(where: { $0.kind == kind }) else { return }
+        let j = min(layout.count - 1, max(0, i + offset))
+        guard i != j else { return }
+        layout.swapAt(i, j)
+    }
+
+    public func resetLayout() {
+        layout = Self.defaultLayout
+        showControlsPage = true
+        showAppsPage = true
+    }
+
     /// Seconds the pop-up stays after the last key press.
     @Published public var hudDuration: Double { didSet { defaults.set(hudDuration, forKey: "islandHUDDuration") } }
 
@@ -140,6 +210,22 @@ public final class IslandAppearance: ObservableObject {
         hudColor = HUDColor(rawValue: d.string(forKey: "islandHUDColor") ?? "") ?? .vivid
         hudShowsPercent = d.object(forKey: "islandHUDPercent") as? Bool ?? true
         hudDuration = d.object(forKey: "islandHUDDuration") as? Double ?? 1.6
+        showControlsPage = d.object(forKey: "islandControlsPage") as? Bool ?? true
+        showAppsPage = d.object(forKey: "islandAppsPage") as? Bool ?? true
+        if let data = d.data(forKey: "islandLayout"), let saved = try? JSONDecoder().decode([WidgetSlot].self, from: data) {
+            // Keep the saved order; add any widget a newer version introduced.
+            layout = saved + Self.defaultLayout.filter { slot in !saved.contains { $0.kind == slot.kind } }
+        } else {
+            // First run of 1.4: carry over the old on/off switches.
+            let showSystem = d.object(forKey: "islandShowSystem") as? Bool ?? true
+            let showQuick = d.object(forKey: "islandShowQuick") as? Bool ?? true
+            layout = Self.defaultLayout.map { slot in
+                var s = slot
+                if s.kind == .system { s.enabled = showSystem }
+                if s.kind == .timers || s.kind == .actions { s.enabled = showQuick }
+                return s
+            }
+        }
         Motion.island = motion.animation
     }
 

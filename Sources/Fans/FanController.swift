@@ -62,6 +62,8 @@ public final class FanController: ObservableObject {
     @Published public private(set) var lastError: String?
     @Published public private(set) var testResult: String?
     @Published public private(set) var testing = false
+    @Published public private(set) var installing = false
+    @Published public private(set) var installMessage: String?
 
     @Published public var profile: FanProfile { didSet { save(); applyNow() } }
     @Published public var curve: FanCurve { didSet { save(); applyNow() } }
@@ -257,6 +259,60 @@ public final class FanController: ObservableObject {
 
     public func setMenu(_ menu: NSMenu?) {
         statusItem?.menu = menu
+    }
+
+    /// Installs (or removes) the helper with macOS's own administrator password window, no Terminal needed.
+    /// Runs the same signed install script as the Terminal command; on success the fan test runs by itself.
+    public func installHelper(uninstall: Bool = false) {
+        guard !installing else { return }
+        installing = true
+        installMessage = nil
+        let script = Bundle.main.bundlePath + "/Contents/Resources/install-fan-helper.sh"
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+            // The script path is passed as an argument and quoted by AppleScript, never pasted into code.
+            p.arguments = ["-e", "on run argv",
+                           "-e", "do shell script (quoted form of item 1 of argv) & item 2 of argv with prompt \"Ultima wants to \" & item 3 of argv with administrator privileges",
+                           "-e", "end run",
+                           script, uninstall ? " --uninstall" : "",
+                           uninstall ? "remove its fan helper." : "install its fan helper. It only ever speeds the fan up, within Apple's limits."]
+            let out = Pipe(), err = Pipe()
+            p.standardOutput = out
+            p.standardError = err
+            var message: String
+            var ok = false
+            do {
+                try p.run()
+                p.waitUntilExit()
+                let text = String(data: out.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+                let error = String(data: err.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+                ok = p.terminationStatus == 0
+                if ok {
+                    message = text.split(separator: "\n").last.map(String.init) ?? "Done."
+                } else if error.contains("-128") {
+                    message = "Cancelled. Nothing was changed."
+                } else {
+                    message = "Couldn't \(uninstall ? "remove" : "install") the helper: " + (error.split(separator: "\n").last.map(String.init) ?? "unknown error")
+                }
+            } catch {
+                message = "Couldn't ask for your password: \(error.localizedDescription)"
+            }
+            // Give the helper a moment to open its socket before checking.
+            Thread.sleep(forTimeInterval: ok && !uninstall ? 1.5 : 0.3)
+            let reachable = FanHelperClient.isInstalled
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.installing = false
+                self.helperReachable = reachable
+                if ok && !uninstall && !reachable {
+                    message = "Installed, but the helper hasn't started yet. Try Test Fan Control in a few seconds."
+                }
+                self.installMessage = message
+                if ok && !uninstall && reachable && !self.controlVerified { self.runControlTest() }
+                if uninstall { self.defaults.set(false, forKey: "fanControlVerified") }
+            }
+        }
     }
 
     /// The command to install or remove the helper, for the user to paste into Terminal.

@@ -1,0 +1,200 @@
+import Foundation
+import UltimaCore
+#if canImport(FoundationModels)
+import FoundationModels
+#endif
+
+/// The thinking part for requests the instant matcher doesn't know. Uses Claude through the Claude Code
+/// app with your Claude subscription (no API key), with Claude's own tools switched off: it can only answer
+/// with a plan made of Ultima's actions, which Ultima then checks and carries out. Falls back to Apple's
+/// on-device model (answers only) when Claude isn't set up or the Mac is offline.
+final class Brain {
+    enum Model: String, CaseIterable, Identifiable {
+        case haiku, sonnet
+        var id: String { rawValue }
+        var title: String { self == .haiku ? "Fast (Haiku)" : "Smartest (Sonnet)" }
+    }
+
+    struct Context {
+        var frontApp: String?
+        var runningApps: [String]
+        var facts: [String]
+        var recent: [AssistantMemory.Turn]
+        var extra: String
+    }
+
+    var model: Model = .haiku
+    private var process: Process?
+
+    static var claudePath: URL? {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        for dir in [home + "/.local/bin", home + "/.claude/local", "/opt/homebrew/bin", "/usr/local/bin", home + "/.npm-global/bin"] {
+            let p = dir + "/claude"
+            if FileManager.default.isExecutableFile(atPath: p) { return URL(fileURLWithPath: p) }
+        }
+        return nil
+    }
+
+    static var claudeReady: Bool { claudePath != nil }
+
+    static var appleReady: Bool {
+        #if canImport(FoundationModels)
+        if #available(macOS 26.0, *) { if case .available = SystemLanguageModel.default.availability { return true } }
+        #endif
+        return false
+    }
+
+    func cancel() {
+        if let p = process, p.isRunning { p.terminate() }
+        process = nil
+    }
+
+    /// Calls back on the main thread with a plan, or an error message to say.
+    func think(_ text: String, context: Context, done: @escaping (Result<AssistantPlan, BrainError>) -> Void) {
+        if Self.claudeReady {
+            askClaude(text, context: context) { [weak self] result in
+                if case .failure(let e) = result, e.tryApple, Self.appleReady {
+                    self?.askApple(text, context: context, done: done)
+                } else {
+                    done(result)
+                }
+            }
+        } else if Self.appleReady {
+            askApple(text, context: context, done: done)
+        } else {
+            done(.failure(.init("I can only do quick commands until Claude is set up. See Settings › Jarvis.", tryApple: false)))
+        }
+    }
+
+    struct BrainError: Error {
+        let message: String
+        let tryApple: Bool
+        init(_ message: String, tryApple: Bool = true) { self.message = message; self.tryApple = tryApple }
+    }
+
+    static func instructions(_ c: Context) -> String {
+        let df = DateFormatter()
+        df.dateStyle = .full
+        df.timeStyle = .short
+        var s = """
+        You are Jarvis, the voice assistant built into Ultima on the user's Mac. You speak in a warm, brief, \
+        slightly witty British-butler style, like Tony Stark's Jarvis, but never verbose.
+        Reply ONLY with JSON matching the schema: "say" is what you speak aloud (one or two short sentences, \
+        no markdown, no lists, no emoji); "actions" are steps for Ultima to carry out, in order.
+        You can ONLY use these actions (anything else is ignored):
+        \(ActionCatalog.promptList)
+        Rules:
+        - Use actions to do things; never describe steps for the user to do themselves if an action exists.
+        - For questions, answer in "say" (max 3 sentences) with no actions. Use "tell" for live facts about this Mac.
+        - Actions marked [asks the user first] are confirmed by Ultima, so just include them; don't ask in "say".
+        - If something isn't possible with these actions, say so briefly and suggest the closest thing.
+        - App names: use the app's real name (e.g. "Google Chrome", "Visual Studio Code", "System Settings").
+        - If the user tells you a lasting fact or preference about themselves, put it in "remember".
+        - Never invent results; "say" is spoken before the actions finish, so phrase it as what you're doing.
+        Now: \(df.string(from: Date())).
+        """
+        if let f = c.frontApp { s += "\nFront app: \(f)." }
+        if !c.runningApps.isEmpty { s += "\nOpen apps: \(c.runningApps.joined(separator: ", "))." }
+        if !c.extra.isEmpty { s += "\n" + c.extra }
+        if !c.facts.isEmpty { s += "\nThings the user asked you to remember:\n" + c.facts.map { "- \($0)" }.joined(separator: "\n") }
+        if !c.recent.isEmpty {
+            s += "\nRecent conversation (oldest first):\n" + c.recent.map { "User: \($0.you)\nJarvis: \($0.jarvis)" }.joined(separator: "\n")
+        }
+        return s
+    }
+
+    // MARK: Claude (Claude Code CLI, the user's subscription)
+
+    private func askClaude(_ text: String, context: Context, done: @escaping (Result<AssistantPlan, BrainError>) -> Void) {
+        guard let exe = Self.claudePath else { done(.failure(.init("Claude isn't installed."))); return }
+        let p = Process()
+        p.executableURL = exe
+        p.arguments = ["-p", text,
+                       "--model", model.rawValue,
+                       "--system-prompt", Self.instructions(context),
+                       "--output-format", "json",
+                       "--json-schema", ActionCatalog.replySchema,
+                       "--tools", "",                    // no file, shell or web tools: plans only
+                       "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence"]
+        var env = ProcessInfo.processInfo.environment
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        env["PATH"] = [home + "/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"].joined(separator: ":")
+        env["NO_COLOR"] = "1"
+        p.environment = env
+        p.currentDirectoryURL = Self.workspace   // an empty folder, so it never sees your files
+        let out = Pipe(), err = Pipe()
+        p.standardOutput = out
+        p.standardError = err
+        p.standardInput = FileHandle.nullDevice
+        process = p
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            var result: Result<AssistantPlan, BrainError>
+            do {
+                try p.run()
+                let timeout = DispatchWorkItem { if p.isRunning { p.terminate() } }
+                DispatchQueue.global().asyncAfter(deadline: .now() + 45, execute: timeout)
+                let data = out.fileHandleForReading.readDataToEndOfFile()
+                let errData = err.fileHandleForReading.readDataToEndOfFile()
+                p.waitUntilExit()
+                timeout.cancel()
+                if let plan = AssistantPlan.decode(claudeEnvelope: data) {
+                    result = .success(plan)
+                } else if p.terminationReason == .uncaughtSignal {
+                    result = .failure(.init("Claude took too long. Try again?"))
+                } else {
+                    let msg = (String(data: errData, encoding: .utf8) ?? "") + (String(data: data, encoding: .utf8) ?? "")
+                    result = .failure(.init(Self.friendly(msg)))
+                }
+            } catch {
+                result = .failure(.init("Couldn't start Claude."))
+            }
+            DispatchQueue.main.async {
+                if self?.process === p { self?.process = nil }
+                done(result)
+            }
+        }
+    }
+
+    static func friendly(_ s: String) -> String {
+        let l = s.lowercased()
+        if l.contains("login") || l.contains("log in") || l.contains("auth") || l.contains("credential") {
+            return "Claude needs you to sign in. Open Terminal, type claude, and follow the steps."
+        }
+        if l.contains("limit") || l.contains("429") || l.contains("quota") { return "Claude says you've hit your usage limit for now." }
+        if l.contains("network") || l.contains("enotfound") || l.contains("offline") || l.contains("connect") {
+            return "I can't reach Claude. Are you online?"
+        }
+        return "Claude didn't answer. Try again?"
+    }
+
+    static var workspace: URL {
+        let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Ultima/AI Workspace", isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    // MARK: Apple's on-device model (backup: answers questions, no actions)
+
+    private func askApple(_ text: String, context: Context, done: @escaping (Result<AssistantPlan, BrainError>) -> Void) {
+        #if canImport(FoundationModels)
+        if #available(macOS 26.0, *) {
+            Task {
+                do {
+                    let session = LanguageModelSession(instructions: """
+                    You are Jarvis, a brief, friendly voice assistant on a Mac. Answer in at most three short spoken \
+                    sentences, no markdown. You can't take actions here; if asked to do something, say you need \
+                    Claude for that (set up in Settings › Jarvis).
+                    """)
+                    let reply = try await session.respond(to: text)
+                    await MainActor.run { done(.success(AssistantPlan(say: reply.content))) }
+                } catch {
+                    await MainActor.run { done(.failure(.init("I couldn't work that out.", tryApple: false))) }
+                }
+            }
+            return
+        }
+        #endif
+        done(.failure(.init("I couldn't work that out.", tryApple: false)))
+    }
+}

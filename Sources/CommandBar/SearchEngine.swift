@@ -46,6 +46,8 @@ public struct CommandBarServices {
     public let island: IslandHooks
     public let openSettings: () -> Void
     public var appCommands: [AppCommand] = []
+    /// Tab hands typed requests to Jarvis when it's on (returns false to fall back to the in-bar AI).
+    public var askAssistant: ((String) -> Bool)?
 
     public init(usage: UsageStore, clipboard: ClipboardMonitor, snippets: ListStore<Snippet>,
                 commands: ListStore<CustomCommand>, ai: AIService, island: IslandHooks, openSettings: @escaping () -> Void) {
@@ -125,6 +127,13 @@ public final class SearchEngine: ObservableObject {
         let q = query.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return }
         run(.ask(q))
+    }
+
+    /// Tab: Jarvis does what's typed (it can act, not just answer). True if Jarvis took it.
+    public func askAssistant() -> Bool {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty, !aiActive, let ask = services.askAssistant else { return false }
+        return ask(q)
     }
 
     public func run(_ task: AITask) {

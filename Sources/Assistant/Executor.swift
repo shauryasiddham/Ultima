@@ -1,0 +1,360 @@
+import AppKit
+import ApplicationServices
+import UltimaCore
+import SystemKit
+import Island
+
+/// Carries out Jarvis's actions with Ultima's own controls. Every action is a fixed, known operation:
+/// nothing here runs arbitrary scripts or shell commands. Quitting is always polite (apps ask to save).
+final class Executor {
+    struct Outcome {
+        /// A chip in the island ("Volume 30%").
+        var chip: String?
+        /// Something to say (answers to "tell", or what went wrong).
+        var say: String?
+        var failed = false
+    }
+
+    struct Hooks {
+        var showIsland: (IslandModel.Page) -> Void = { _ in }
+        var forgetMemory: () -> Void = {}
+    }
+
+    let controls: SystemControls
+    let model: IslandModel
+    var hooks = Hooks()
+
+    init(controls: SystemControls, model: IslandModel) {
+        self.controls = controls
+        self.model = model
+    }
+
+    func label(_ a: AssistantAction) -> String {
+        switch a.name {
+        case "quit_all_apps": return a["except"].map { "Quit all apps except \($0)?" } ?? "Quit all open apps?"
+        case "empty_trash": return "Empty the Trash? This can't be undone."
+        case "restart": return "Restart your Mac now?"
+        case "shut_down": return "Shut down your Mac now?"
+        case "log_out": return "Log out now?"
+        case "forget_memory": return "Forget everything I've remembered?"
+        default: return "Go ahead with \(a.name.replacingOccurrences(of: "_", with: " "))?"
+        }
+    }
+
+    func run(_ a: AssistantAction) -> Outcome {
+        func pct(_ key: String = "percent") -> Double? { a[key].flatMap { Double($0.filter { $0.isNumber || $0 == "." }) }.map { min(100, max(0, $0)) / 100 } }
+        func flag(_ key: String = "on") -> Bool { ["true", "yes", "on", "1"].contains((a[key] ?? "true").lowercased()) }
+
+        switch a.name {
+        case "set_volume":
+            guard let v = pct() else { return Outcome(say: "What volume?", failed: true) }
+            controls.setVolume(v, hud: true)
+            return Outcome(chip: "Volume \(Int(v * 100))%")
+        case "change_volume":
+            let up = (a["direction"] ?? "up") != "down"
+            controls.stepVolume(up: up, fine: false)
+            controls.stepVolume(up: up, fine: false)
+            return Outcome(chip: up ? "Louder" : "Quieter")
+        case "mute":
+            let on = flag()
+            if SoundControl.isMuted() != on { controls.toggleMute(hud: true) }
+            return Outcome(chip: on ? "Muted" : "Sound on")
+        case "set_brightness":
+            guard let v = pct() else { return Outcome(say: "What brightness?", failed: true) }
+            controls.setBrightness(v, hud: true)
+            return Outcome(chip: "Brightness \(Int(v * 100))%")
+        case "change_brightness":
+            let up = (a["direction"] ?? "up") != "down"
+            controls.stepBrightness(up: up, fine: false)
+            controls.stepBrightness(up: up, fine: false)
+            return Outcome(chip: up ? "Brighter" : "Dimmer")
+        case "set_keyboard_light":
+            guard let v = pct() else { return Outcome(failed: true) }
+            controls.setKeyboard(v, hud: true)
+            return Outcome(chip: "Keyboard light \(Int(v * 100))%")
+        case "mic_mute":
+            if controls.micMuted != flag() { controls.toggleMic() }
+            return Outcome(chip: flag() ? "Mic off" : "Mic on")
+        case "open_app":
+            guard let name = a["app"], let url = Apps.find(name) else { return Outcome(say: "I couldn't find an app called \(a["app"] ?? "that").", failed: true) }
+            if let running = NSWorkspace.shared.runningApplications.first(where: { $0.bundleURL == url }) {
+                running.unhide()
+                running.activate()
+            } else {
+                NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+            }
+            return Outcome(chip: "Opened \(Apps.displayName(url))")
+        case "quit_app":
+            guard let app = Apps.running(a["app"] ?? "") else { return Outcome(say: "\(a["app"]?.capitalized ?? "That app") isn't open.", failed: true) }
+            let name = app.localizedName ?? "it"
+            app.terminate()
+            return Outcome(chip: "Quit \(name)")
+        case "quit_all_apps":
+            let keep = (a["except"] ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
+            var count = 0
+            for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular {
+                let n = (app.localizedName ?? "").lowercased()
+                guard app.bundleIdentifier != Bundle.main.bundleIdentifier, app.bundleIdentifier != "com.apple.finder",
+                      !keep.contains(where: { n == $0 || n.contains($0) }) else { continue }
+                if app.terminate() { count += 1 }
+            }
+            return Outcome(chip: "Quit \(count) app\(count == 1 ? "" : "s")")
+        case "hide_app":
+            guard let app = Apps.running(a["app"] ?? "") else { return Outcome(failed: true) }
+            app.hide()
+            return Outcome(chip: "Hid \(app.localizedName ?? "it")")
+        case "arrange_window":
+            let pos = a["position"] ?? "full"
+            if let err = Windows.arrange(appName: a["app"], position: pos) { return Outcome(say: err, failed: true) }
+            return Outcome(chip: "Window \(pos)")
+        case "open_url":
+            guard var s = a["url"]?.trimmingCharacters(in: .whitespaces), !s.isEmpty else { return Outcome(failed: true) }
+            if !s.contains("://") { s = "https://" + s }
+            guard let url = URL(string: s), ["http", "https"].contains(url.scheme ?? "") else { return Outcome(failed: true) }
+            NSWorkspace.shared.open(url)
+            return Outcome(chip: "Opened \(url.host ?? s)")
+        case "web_search":
+            let q = a["query"] ?? ""
+            var c = URLComponents(string: "https://www.google.com/search")!
+            c.queryItems = [URLQueryItem(name: "q", value: q)]
+            if let url = c.url { NSWorkspace.shared.open(url) }
+            return Outcome(chip: "Searched")
+        case "open_folder":
+            let fm = FileManager.default
+            let home = fm.homeDirectoryForCurrentUser
+            let f = (a["folder"] ?? "home").lowercased()
+            let url: URL
+            switch f {
+            case "downloads": url = home.appendingPathComponent("Downloads")
+            case "documents": url = home.appendingPathComponent("Documents")
+            case "desktop": url = home.appendingPathComponent("Desktop")
+            case "applications": url = URL(fileURLWithPath: "/Applications")
+            case "trash": url = home.appendingPathComponent(".Trash")
+            case "home": url = home
+            default: url = URL(fileURLWithPath: (f as NSString).expandingTildeInPath)
+            }
+            guard !url.path.contains("/Photos Taken") else { return Outcome(say: "I'm not allowed to open that folder.", failed: true) }
+            NSWorkspace.shared.open(url)
+            return Outcome(chip: "Opened \(url.lastPathComponent)")
+        case "find_file":
+            guard let name = a["name"], let file = Files.find(name) else { return Outcome(say: "I couldn't find a file called \(a["name"] ?? "that").", failed: true) }
+            NSWorkspace.shared.open(file)
+            return Outcome(chip: "Opened \(file.lastPathComponent)")
+        case "dark_mode":
+            SystemToggles.setDarkMode(flag())
+            return Outcome(chip: flag() ? "Dark mode" : "Light mode")
+        case "wifi":
+            SystemToggles.setWiFi(flag())
+            return Outcome(chip: "Wi-Fi \(flag() ? "on" : "off")")
+        case "bluetooth":
+            SystemToggles.setBluetooth(flag())
+            return Outcome(chip: "Bluetooth \(flag() ? "on" : "off")")
+        case "keep_awake":
+            if SystemToggles.isKeepingAwake != flag() { controls.toggleKeepAwake() }
+            return Outcome(chip: flag() ? "Staying awake" : "Can sleep")
+        case "media":
+            let cmd = (a["command"] ?? "playpause").lowercased()
+            let playing = model.nowPlaying?.isPlaying
+            if (cmd == "play" && playing == true) || (cmd == "pause" && playing == false) { return Outcome(chip: cmd == "play" ? "Playing" : "Paused") }
+            MediaKeys.press(cmd == "next" ? .next : cmd == "previous" ? .previous : .playPause)
+            return Outcome(chip: ["next": "Next track", "previous": "Previous track", "pause": "Paused"][cmd] ?? "Playing")
+        case "timer":
+            guard let secs = a["seconds"].flatMap(Double.init), secs >= 1 else { return Outcome(failed: true) }
+            model.startTimer(seconds: min(secs, 86_400), label: a["label"] ?? "")
+            return Outcome(chip: "Timer \(DurationText.clock(secs))")
+        case "lock_screen":
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { SystemActions.lockScreen() }
+            return Outcome(chip: "Locking")
+        case "sleep":
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { SystemActions.sleep() }
+            return Outcome(chip: "Sleeping")
+        case "screenshot":
+            let df = DateFormatter()
+            df.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
+            let path = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop/Screenshot \(df.string(from: Date())).png").path
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { _ = Shell.run("/usr/sbin/screencapture", ["-i", path]) }
+            return Outcome(chip: "Screenshot")
+        case "cleaning_mode":
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [controls] in controls.startCleaning() }
+            return Outcome(chip: "Cleaning mode")
+        case "speed_test":
+            controls.runSpeedTest()
+            return Outcome(chip: "Speed test")
+        case "run_shortcut":
+            guard let name = a["name"], let real = Shortcuts.match(name) else { return Outcome(say: "I couldn't find a shortcut called \(a["name"] ?? "that").", failed: true) }
+            _ = Shell.run("/usr/bin/shortcuts", ["run", real])
+            return Outcome(chip: "Ran \(real)")
+        case "copy_text":
+            SystemActions.copyToClipboard(a["text"] ?? "")
+            return Outcome(chip: "Copied")
+        case "show_island":
+            let page: IslandModel.Page = ["controls": .controls, "apps": .apps][a["page"] ?? ""] ?? .home
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [hooks] in hooks.showIsland(page) }
+            return Outcome(chip: "Island")
+        case "tell":
+            return Outcome(say: tell(a["what"] ?? ""))
+        case "empty_trash":
+            SystemActions.emptyTrash()
+            return Outcome(chip: "Trash emptied")
+        case "restart":
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { SystemActions.restart() }
+            return Outcome(chip: "Restarting")
+        case "shut_down":
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { SystemActions.shutDown() }
+            return Outcome(chip: "Shutting down")
+        case "log_out":
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { SystemActions.logOut() }
+            return Outcome(chip: "Logging out")
+        case "forget_memory":
+            hooks.forgetMemory()
+            return Outcome(chip: "Memory cleared")
+        default:
+            return Outcome(say: "I can't do that yet.", failed: true)
+        }
+    }
+
+    private func tell(_ what: String) -> String {
+        let w = what.lowercased()
+        let f = DateFormatter()
+        if w.contains("time") { f.timeStyle = .short; f.dateStyle = .none; return "It's \(f.string(from: Date()))." }
+        if w.contains("date") || w.contains("day") { f.dateStyle = .full; f.timeStyle = .none; return "It's \(f.string(from: Date()))." }
+        if w.contains("battery") {
+            model.refreshBatteryNow()
+            guard let b = model.battery else { return "This Mac has no battery." }
+            return "Battery's at \(b.percent)%\(b.charging ? " and charging" : (b.onAC ? ", plugged in" : ""))."
+        }
+        if w.contains("volume") { controls.refresh(); return controls.muted ? "Sound is muted." : "Volume is at \(Int((controls.volume * 100).rounded()))%." }
+        if w.contains("bright") { controls.refresh(); return controls.brightness.map { "Brightness is at \(Int(($0 * 100).rounded()))%." } ?? "I can't read the brightness." }
+        if w.contains("app") {
+            let names = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.compactMap(\.localizedName)
+            return "Open now: " + names.joined(separator: ", ") + "."
+        }
+        if w.contains("wifi") || w.contains("wi-fi") { return SystemToggles.isWiFiOn() == true ? "Wi-Fi is on." : "Wi-Fi is off." }
+        return "I'm not sure."
+    }
+}
+
+// MARK: - Apps
+
+enum Apps {
+    static let aliases: [String: String] = [
+        "chrome": "Google Chrome", "vs code": "Visual Studio Code", "vscode": "Visual Studio Code", "code": "Visual Studio Code",
+        "settings": "System Settings", "system preferences": "System Settings", "preferences": "System Settings",
+        "word": "Microsoft Word", "excel": "Microsoft Excel", "powerpoint": "Microsoft PowerPoint", "outlook": "Microsoft Outlook",
+        "teams": "Microsoft Teams", "app store": "App Store", "facetime": "FaceTime", "imessage": "Messages", "messages": "Messages",
+        "terminal": "Terminal", "activity monitor": "Activity Monitor", "photoshop": "Adobe Photoshop", "edge": "Microsoft Edge",
+        "itunes": "Music", "apple music": "Music", "calculator": "Calculator", "claude": "Claude",
+    ]
+
+    static func running(_ name: String) -> NSRunningApplication? {
+        let n = (aliases[name.lowercased()] ?? name).lowercased()
+        let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
+        return apps.first { ($0.localizedName ?? "").lowercased() == n }
+            ?? apps.first { ($0.localizedName ?? "").lowercased().hasPrefix(n) }
+            ?? apps.first { ($0.localizedName ?? "").lowercased().contains(n) }
+    }
+
+    static func find(_ name: String) -> URL? {
+        if let r = running(name), let url = r.bundleURL { return url }
+        let n = (aliases[name.lowercased()] ?? name).lowercased()
+        let fm = FileManager.default
+        let dirs = ["/Applications", "/System/Applications", "/System/Applications/Utilities", "/Applications/Utilities",
+                    fm.homeDirectoryForCurrentUser.appendingPathComponent("Applications").path]
+        var best: (URL, Int)?
+        for dir in dirs {
+            guard let items = try? fm.contentsOfDirectory(atPath: dir) else { continue }
+            for item in items where item.hasSuffix(".app") {
+                let base = String(item.dropLast(4)).lowercased()
+                let score = base == n ? 3 : base.hasPrefix(n) ? 2 : (base.contains(n) ? 1 : 0)
+                if score > (best?.1 ?? 0) { best = (URL(fileURLWithPath: dir).appendingPathComponent(item), score) }
+            }
+        }
+        return best?.0
+    }
+
+    static func displayName(_ url: URL) -> String { url.deletingPathExtension().lastPathComponent }
+}
+
+// MARK: - Files (Spotlight, never inside the protected "Photos Taken" folder)
+
+enum Files {
+    static func find(_ name: String) -> URL? {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        guard let out = Shell.output("/usr/bin/mdfind", ["-onlyin", home, "-name", name]) else { return nil }
+        let paths = out.split(separator: "\n").map(String.init).filter {
+            !$0.contains("/Photos Taken") && !$0.contains("/Library/") && !$0.contains("/.") && !$0.contains("/node_modules/")
+        }
+        let lower = name.lowercased()
+        let exact = paths.first { (($0 as NSString).lastPathComponent as NSString).deletingPathExtension.lowercased() == lower }
+        return (exact ?? paths.sorted { $0.count < $1.count }.first).map { URL(fileURLWithPath: $0) }
+    }
+}
+
+// MARK: - Shortcuts
+
+enum Shortcuts {
+    static func match(_ name: String) -> String? {
+        guard let out = Shell.output("/usr/bin/shortcuts", ["list"]) else { return nil }
+        let all = out.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let n = name.lowercased()
+        return all.first { $0.lowercased() == n } ?? all.first { $0.lowercased().hasPrefix(n) } ?? all.first { $0.lowercased().contains(n) }
+    }
+}
+
+// MARK: - Media keys (whatever is playing: Music, Spotify, a browser…)
+
+enum MediaKeys {
+    enum Key: Int32 { case playPause = 16, next = 17, previous = 18 }
+
+    static func press(_ key: Key) {
+        func post(down: Bool) {
+            let flags = NSEvent.ModifierFlags(rawValue: down ? 0xA00 : 0xB00)
+            let data1 = Int((key.rawValue << 16) | ((down ? 0xA : 0xB) << 8))
+            let e = NSEvent.otherEvent(with: .systemDefined, location: .zero, modifierFlags: flags, timestamp: 0,
+                                       windowNumber: 0, context: nil, subtype: 8, data1: data1, data2: -1)
+            e?.cgEvent?.post(tap: .cghidEventTap)
+        }
+        post(down: true)
+        post(down: false)
+    }
+}
+
+// MARK: - Windows (Accessibility)
+
+enum Windows {
+    /// Moves the app's front window to a half of the screen, fills it, or centers it. Returns an error to say, or nil.
+    static func arrange(appName: String?, position: String) -> String? {
+        let app = appName.flatMap { Apps.running($0) } ?? NSWorkspace.shared.frontmostApplication
+        guard let app else { return "I couldn't find that window." }
+        guard AXIsProcessTrusted() else { return "I need Accessibility to move windows." }
+        let el = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(el, 0.8)
+        var value: CFTypeRef?
+        var window: AXUIElement?
+        if AXUIElementCopyAttributeValue(el, kAXFocusedWindowAttribute as CFString, &value) == .success, let v = value {
+            window = (v as! AXUIElement)
+        } else if AXUIElementCopyAttributeValue(el, kAXWindowsAttribute as CFString, &value) == .success, let list = value as? [AXUIElement] {
+            window = list.first
+        }
+        guard let window else { return "\(app.localizedName ?? "That app") has no window open." }
+        guard let screen = NSScreen.main ?? NSScreen.screens.first, let primary = NSScreen.screens.first else { return "No screen." }
+        let v = screen.visibleFrame
+        var r: CGRect
+        switch position {
+        case "left": r = CGRect(x: v.minX, y: v.minY, width: v.width / 2, height: v.height)
+        case "right": r = CGRect(x: v.midX, y: v.minY, width: v.width / 2, height: v.height)
+        case "top": r = CGRect(x: v.minX, y: v.midY, width: v.width, height: v.height / 2)
+        case "bottom": r = CGRect(x: v.minX, y: v.minY, width: v.width, height: v.height / 2)
+        case "center": r = CGRect(x: v.midX - v.width * 0.35, y: v.midY - v.height * 0.4, width: v.width * 0.7, height: v.height * 0.8)
+        default: r = v
+        }
+        // Accessibility uses a top-left origin on the primary screen.
+        var origin = CGPoint(x: r.minX, y: primary.frame.height - r.maxY)
+        var size = CGSize(width: r.width, height: r.height)
+        if let p = AXValueCreate(.cgPoint, &origin) { AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, p) }
+        if let s = AXValueCreate(.cgSize, &size) { AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, s) }
+        if let p = AXValueCreate(.cgPoint, &origin) { AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, p) }
+        app.activate()
+        return nil
+    }
+}
