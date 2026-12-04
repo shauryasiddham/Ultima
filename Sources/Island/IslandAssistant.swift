@@ -14,10 +14,10 @@ struct AssistantRow: View {
     static func height(_ s: IslandModel.AssistantState) -> CGFloat {
         switch s.phase {
         case .listening, .thinking: return 66
-        case .confirm: return 104
+        case .confirm: return 92
         case .answer:
-            let lines = min(5, max(1, Int((Double(s.reply.count) / 52).rounded(.up))))
-            return 50 + CGFloat(lines) * 17 + (s.done.isEmpty ? 0 : 28)
+            let lines = min(5, max(1, Int((Double(s.reply.count) / 68).rounded(.up))))
+            return max(64, 28 + CGFloat(lines) * 19 + (s.done.isEmpty ? 0 : 40))
         }
     }
 

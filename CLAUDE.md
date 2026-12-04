@@ -26,6 +26,11 @@ only ever ask them to copy-paste a command or click something specific.
       styles (segments/bar/wings "Notch"/slim/big, colors, percent, duration), Motion (smooth/bouncy/snappy sets
       `Motion.island`). Blur-scale `islandContent` transitions. Dev flag `--hud-style` saves the style: delete
       `islandHUDStyle` afterwards.
+- [ ] 1.4.0 (built, not published) Jarvis voice assistant, island Layout settings (widgets on/off, order, small/wide,
+      Controls/Apps page toggles), one-click fan helper install (Settings › Fans, osascript admin prompt).
+      Verified on the Mac: build, 69 tests, island snapshots, typed requests through Claude (answers and actions).
+      NOT yet verified: holding the talk key + speech (needs the user to grant microphone/speech), speaking replies,
+      fan helper install (user must click Install and enter their password).
 
 ## Build & test
 The cloud session is Linux and cannot build macOS apps. Builds run on the user's Mac
@@ -38,7 +43,8 @@ The cloud session is Linux and cannot build macOS apps. Builds run on the user's
 - Dev launch flags (Sources/Ultima/DevHooks.swift): `--show-command-bar --query "x" --move N --show-settings
   --show-onboarding --onboarding-step N --settings-pane "Command Bar" --island-demo --expand-island --ask "q" --wait N
   --fan-test --autoquit-test BUNDLE_ID --island-page home|controls|apps|camera --hud volume|brightness|keyboard|mic
-  --device-demo --cleaning-demo --snapshot DIR`. `--cleaning-demo` only draws the banner; it never blocks the keyboard. Any dev flag skips onboarding and the Downloads watcher (no prompts). Snapshots render Ultima's own windows to PNG (no Screen Recording needed;
+  --device-demo --cleaning-demo --assistant "request" --assistant-demo listening|thinking|answer|confirm --snapshot DIR`.
+  `--assistant` really runs the request (use harmless ones). `--cleaning-demo` only draws the banner; it never blocks the keyboard. Any dev flag skips onboarding and the Downloads watcher (no prompts). Snapshots render Ultima's own windows to PNG (no Screen Recording needed;
   vibrancy doesn't render in them). The remote session cannot run `screencapture`.
 
 ### Working across the two copies
@@ -109,9 +115,17 @@ No .xcodeproj: Package.swift is the project. Don't add SwiftPM *resources* to ta
   The open island's hover area includes the tab bar under it. `IslandController.open()` pins it open (command bar).
 - `AutoQuit/QuitOnClose`: AXObserver per regular app (window created → watch its destroyed event); 0.9 s after the
   last window closes, double-checks CG + AX window counts and audio, then `terminate()`. Exceptions in UserDefaults.
+- `Assistant` (Jarvis): TalkKey (flagsChanged monitors; hold ≥0.22 s, any other key cancels), SpeechListener
+  (SFSpeechRecognizer, on-device when supported, AVAudioEngine level), Speaker (AVSpeechSynthesizer), AssistantMemory
+  (assistant-memory.json: facts + turns, last 15 min sent as context), Brain (`claude -p --model haiku|sonnet
+  --json-schema … --tools "" --strict-mcp-config --setting-sources "" --no-session-persistence` in the AI Workspace
+  folder, ~4 s; Apple FoundationModels fallback for answers), Executor (runs only `ActionCatalog` actions; never
+  scripts; skips "Photos Taken"), Assistant (coordinator). Pure parts in UltimaCore/Assistant.swift: QuickIntent
+  (instant local commands; anything with "and/then/except" goes to Claude), ActionCatalog (risky ones confirm),
+  AssistantPlan decoding, WidgetLayout. Command bar Tab sends typed text to Jarvis when it's on.
 - `Ultima` (app): AppDelegate wiring (no status item since 1.2; reopening the app shows Settings; Ultima's own actions
-  are AppCommands in the command bar), Preferences, Settings window (eight panes: General, Command Bar, Island,
-  Controls, Fans, Auto-Quit, AI, Updates; FeaturePanes.swift, ControlsPane.swift), Onboarding (four steps).
+  are AppCommands in the command bar), Preferences, Settings window (nine panes: General, Command Bar, Island,
+  Controls, Jarvis, Fans, Auto-Quit, AI, Updates; FeaturePanes.swift, ControlsPane.swift), Onboarding (four steps).
 
 Data lives in `~/Library/Application Support/Ultima/` (usage.json, clipboard.json, snippets.json, commands.json,
 autoquit.json). The app icon is drawn by scripts/make-icon.swift at build time (no binary art in the repo). Prefs in UserDefaults.
@@ -125,7 +139,8 @@ autoquit.json). The app icon is drawn by scripts/make-icon.swift at build time (
   free, private) as the default; (2) Gemini via Google's Antigravity CLI (`agy -p`, successor to Gemini CLI
   for personal accounts since June 2026) signed in with the user's Google AI Pro subscription;
   (3) optional Claude via the Claude Code CLI (`claude -p`) using their Claude login.
-  Implemented with the `gemini` CLI (0.71 via Homebrew, works with "Sign in with Google"); `agy` isn't installed.
+  Implemented with the `gemini` CLI (0.71 via Homebrew), but Google now refuses its sign-in for personal accounts
+  ("migrate to Antigravity"); the user chose to focus on Claude. Jarvis uses only Claude + Apple.
   If Google moves personal accounts off `gemini`, add `agy` as another CLI provider in AIService.
   Local open-weight models were rejected: 5–8 GB RAM on a 16 GB machine conflicts with "light".
 - **No currency conversion** (user doesn't want it; it would also add a network call).
