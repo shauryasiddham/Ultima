@@ -26,11 +26,12 @@ only ever ask them to copy-paste a command or click something specific.
       styles (segments/bar/wings "Notch"/slim/big, colors, percent, duration), Motion (smooth/bouncy/snappy sets
       `Motion.island`). Blur-scale `islandContent` transitions. Dev flag `--hud-style` saves the style: delete
       `islandHUDStyle` afterwards.
-- [ ] 1.4.0 (built, not published) Jarvis voice assistant, island Layout settings (widgets on/off, order, small/wide,
+- [x] 1.4.0 (published) Jarvis voice assistant, island Layout settings (widgets on/off, order, small/wide,
       Controls/Apps page toggles), one-click fan helper install (Settings › Fans, osascript admin prompt).
       Verified on the Mac: build, 69 tests, island snapshots, typed requests through Claude (answers and actions).
       NOT yet verified: holding the talk key + speech (needs the user to grant microphone/speech), speaking replies,
-      fan helper install (user must click Install and enter their password).
+      fan helper install (user must click Install and enter their password). Also: installer moves a stray file left at
+      /Library/PrivilegedHelperTools by iFan into the folder; island stays visible in full-screen apps on notched screens.
 
 ## Build & test
 The cloud session is Linux and cannot build macOS apps. Builds run on the user's Mac
@@ -55,6 +56,8 @@ The Mac copy's local git (branch `work`) only records sync points; never push fr
 The Mac refuses remote access to `security`, ~/.ssh and saved logins: ask the user to run such steps.
 
 ## Releasing (auto-update)
+**Standing permission from the user:** after fixing something they asked for, publish the update yourself
+(build, test, sync, push, `scripts/release.sh`) without asking "should I publish?". Still verify before releasing.
 `scripts/release.sh [patch|minor|major|X.Y.Z] "notes"` on the Mac: build → codesign → zip → EdDSA-sign
 (`sign_update --ed-key-file`) → write dist/appcast.xml → `gh release create vX --target <branch>` with the zip
 and appcast as assets. Push the branch from the cloud copy first so the tag points at matching code.
