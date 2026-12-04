@@ -87,7 +87,7 @@ No .xcodeproj: Package.swift is the project. Don't add SwiftPM *resources* to ta
   plain-language steps parsed by `Step.parse`; snippets and commands live in snippets.json / commands.json (`ListStore`).
   Permissions are requested one at a time via `Permissions.ensure` only when a feature needs them.
 - `Island`: IslandController (one non-activating .statusBar panel per notched display, hover via global mouseMoved
-  monitor, hides when the front app's window covers the screen), IslandModel (timers, toasts, activities, now playing,
+  monitor; shows in full-screen apps on notched screens unless `islandOverFullScreen` is off, hides there on others), IslandModel (timers, toasts, activities, now playing,
   next event, AI answer; `compact` decides what wins), NowPlayingSource (Music/Spotify distributed notifications +
   AppleScript), CalendarSource (EventKit, opt-in), DownloadsSource (DispatchSource on ~/Downloads; open() runs off the
   main thread because it blocks on the TCC prompt).

@@ -53,6 +53,7 @@ struct IslandPane: View {
     @ObservedObject var appearance: IslandAppearance
     @State private var enabled = true
     @State private var allDisplays = false
+    @State private var overFullScreen = true
     @State private var calendar = false
     @State private var downloads = true
 
@@ -144,8 +145,10 @@ struct IslandPane: View {
                     .onChange(of: enabled) { _, v in island.enabled = v }
                 Toggle("Also show on displays without a notch", isOn: $allDisplays)
                     .onChange(of: allDisplays) { _, v in island.allDisplays = v }
+                Toggle("Show in full-screen apps", isOn: $overFullScreen)
+                    .onChange(of: overFullScreen) { _, v in island.showOverFullScreen = v }
             } footer: {
-                FormNote("Hover over the notch to open it. It hides by itself when an app is full screen.")
+                FormNote("Hover over the notch to open it. The island follows you to every desktop and full-screen app, sitting in the black strip around the camera. On displays without a notch it always hides when an app is full screen, so it never covers what you're watching.")
             }
             Section {
                 LabeledContent("Open after") {
@@ -198,6 +201,7 @@ struct IslandPane: View {
         .onAppear {
             enabled = island.enabled
             allDisplays = island.allDisplays
+            overFullScreen = island.showOverFullScreen
             calendar = island.showCalendar && island.calendarAuthorized
             downloads = island.showDownloads
         }

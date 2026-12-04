@@ -55,6 +55,12 @@ public final class IslandController {
     public let controls = SystemControls()
     public var allDisplays: Bool { didSet { UserDefaults.standard.set(allDisplays, forKey: "islandAllDisplays"); rebuild() } }
     public var enabled: Bool { didSet { UserDefaults.standard.set(enabled, forKey: "islandEnabled"); rebuild() } }
+    /// Keep the island in full-screen apps (their own Spaces). On a notched screen it sits in the black strip
+    /// macOS leaves around the camera, so it covers nothing. Screens without a notch still hide it there.
+    public var showOverFullScreen: Bool {
+        get { UserDefaults.standard.object(forKey: "islandOverFullScreen") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "islandOverFullScreen"); checkFullScreen() }
+    }
 
     private var panels: [(panel: IslandPanel, screen: NSScreen, geometry: NotchGeometry)] = []
     private var monitors: [Any] = []
@@ -260,7 +266,8 @@ public final class IslandController {
         for p in panels { p.panel.ignoresMouseEvents = !(value || clickable) }
     }
 
-    /// Hides the island on any display where the frontmost app's window fills the whole screen.
+    /// Hides the island on any display where the frontmost app's window fills the whole screen
+    /// (unless it's allowed over full-screen apps and the display has a notch).
     private func checkFullScreen() {
         guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
               let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return }
@@ -276,7 +283,8 @@ public final class IslandController {
                 return abs(r.minX - cgFrame.minX) < 1 && abs(r.minY - cgFrame.minY) < 1 &&
                        abs(r.width - cgFrame.width) < 1 && abs(r.height - cgFrame.height) < 1
             }
-            if full { entry.panel.orderOut(nil) } else if !entry.panel.isVisible { entry.panel.orderFrontRegardless() }
+            let hide = full && !(showOverFullScreen && entry.geometry.hasNotch)
+            if hide { entry.panel.orderOut(nil) } else if !entry.panel.isVisible { entry.panel.orderFrontRegardless() }
         }
     }
 }
