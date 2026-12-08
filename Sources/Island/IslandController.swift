@@ -66,6 +66,9 @@ public final class IslandController {
     private var monitors: [Any] = []
     private var observers: [NSObjectProtocol] = []
     private var hoverWork: DispatchWorkItem?
+    /// The open island's hover area just before a page switch (see init), and the latest one.
+    private var stickyArea: NSRect?
+    private var lastHitArea: NSRect?
     private var hiddenForFullScreen = Set<CGDirectDisplayID>()
     /// After a button closes the island, it stays closed until the pointer leaves it.
     private var holdClosed = false
@@ -96,6 +99,12 @@ public final class IslandController {
                 for p in self.panels { p.panel.ignoresMouseEvents = !(clickable || self.model.expanded) }
             }.store(in: &cancellables)
         appearance.$hudDuration.sink { [weak model] in model?.hudDuration = $0 }.store(in: &cancellables)
+        // Switching pages resizes the island, which can slide the tab bar out from under the pointer.
+        // Keep the area it had before the switch until the pointer really leaves.
+        model.$page.removeDuplicates().dropFirst().sink { [weak self] _ in
+            guard let self, self.model.expanded else { return }
+            self.stickyArea = self.lastHitArea
+        }.store(in: &cancellables)
         model.collapse = { [weak self] in
             self?.holdClosed = true
             self?.setExpanded(false)
@@ -232,9 +241,14 @@ public final class IslandController {
         let size = IslandView.size(for: model, appearance: appearance, geometry: entry.geometry)
         // The open island also owns the tab bar floating under it.
         let extra = model.expanded && appearance.hasTabs ? IslandView.Layout.tabGap + IslandView.Layout.tabBar + 6 : 0
-        let hit = NSRect(x: frame.midX - size.width / 2 - 6, y: frame.maxY - size.height - extra - 6,
-                         width: size.width + 12, height: size.height + extra + 6)
+        // Open, the pointer may stray `hoverReach` points before it counts as leaving; closed, only the notch counts.
+        let reach = model.expanded ? max(6, CGFloat(appearance.hoverReach)) : 6
+        var hit = NSRect(x: frame.midX - size.width / 2 - reach, y: frame.maxY - size.height - extra - reach,
+                         width: size.width + reach * 2, height: size.height + extra + reach)
+        if model.expanded { lastHitArea = hit } else { stickyArea = nil }
+        if let sticky = stickyArea { hit = hit.union(sticky) }
         let inside = NSMouseInRect(mouse, hit, false)
+        if !inside { stickyArea = nil }
         if pinned {
             guard inside else { return }   // stay open until the pointer arrives
             pinned = false

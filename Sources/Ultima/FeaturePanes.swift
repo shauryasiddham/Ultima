@@ -158,6 +158,13 @@ struct IslandPane: View {
                     }
                     .frame(maxWidth: 260)
                 }
+                LabeledContent("Stay open within") {
+                    HStack {
+                        Slider(value: Self.rounded($appearance.hoverReach, to: 2), in: 6...100)
+                        Text("\(Int(appearance.hoverReach)) pt").monospacedDigit().frame(width: 52, alignment: .trailing)
+                    }
+                    .frame(maxWidth: 260)
+                }
                 LabeledContent("Close after") {
                     HStack {
                         Slider(value: Self.rounded($appearance.closeDelay, to: 0.05), in: 0...2)
@@ -172,7 +179,7 @@ struct IslandPane: View {
             } header: {
                 Text("Timing")
             } footer: {
-                FormNote("How long the pointer rests on the notch before the island opens, and how long it waits after you move away before closing. Motion: Smooth glides with a hint of spring, Bouncy springs more, Snappy is quickest.")
+                FormNote("How long the pointer rests on the notch before the island opens, how far the pointer can drift outside the open island before it counts as leaving (raise it if the island closes while you reach for the tabs), and how long it waits after you move away before closing. Motion: Smooth glides with a hint of spring, Bouncy springs more, Snappy is quickest.")
             }
             Section {
                 LayoutPreview(appearance: appearance)

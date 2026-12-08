@@ -146,6 +146,8 @@ public final class IslandAppearance: ObservableObject {
     /// Seconds the pointer rests on the notch before the island opens, and after leaving before it closes.
     @Published public var openDelay: Double { didSet { defaults.set(openDelay, forKey: "islandOpenDelay") } }
     @Published public var closeDelay: Double { didSet { defaults.set(closeDelay, forKey: "islandCloseDelay") } }
+    /// How far (points) the pointer can stray outside the open island before it counts as leaving.
+    @Published public var hoverReach: Double { didSet { defaults.set(hoverReach, forKey: "islandHoverReach") } }
     @Published public var motion: MotionStyle { didSet { defaults.set(motion.rawValue, forKey: "islandMotion"); Motion.island = motion.animation } }
 
     /// Size: points added to (or taken from) the closed island around the camera, and the open island's size.
@@ -201,6 +203,7 @@ public final class IslandAppearance: ObservableObject {
         showQuickActions = d.object(forKey: "islandShowQuick") as? Bool ?? true
         openDelay = d.object(forKey: "islandOpenDelay") as? Double ?? 0.15
         closeDelay = d.object(forKey: "islandCloseDelay") as? Double ?? 0.3
+        hoverReach = d.object(forKey: "islandHoverReach") as? Double ?? 24
         motion = MotionStyle(rawValue: d.string(forKey: "islandMotion") ?? "") ?? .smooth
         notchWidth = d.object(forKey: "islandNotchWidth") as? Double ?? 0
         notchHeight = d.object(forKey: "islandNotchHeight") as? Double ?? 0

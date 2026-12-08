@@ -32,6 +32,9 @@ only ever ask them to copy-paste a command or click something specific.
       NOT yet verified: holding the talk key + speech (needs the user to grant microphone/speech), speaking replies,
       fan helper install (user must click Install and enter their password). Also: installer moves a stray file left at
       /Library/PrivilegedHelperTools by iFan into the folder; island stays visible in full-screen apps on notched screens.
+- [x] 1.4.1 (published) "Stay open within" slider (Settings › Island, `islandHoverReach`, default 24 pt): how far the
+      pointer may stray outside the open island. Switching pages keeps the pre-switch hover area (`stickyArea`) until the
+      pointer leaves, so a tab click never closes the island when the page shrinks.
 
 ## Build & test
 The cloud session is Linux and cannot build macOS apps. Builds run on the user's Mac
