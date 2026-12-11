@@ -32,6 +32,9 @@ only ever ask them to copy-paste a command or click something specific.
       NOT yet verified: holding the talk key + speech (needs the user to grant microphone/speech), speaking replies,
       fan helper install (user must click Install and enter their password). Also: installer moves a stray file left at
       /Library/PrivilegedHelperTools by iFan into the folder; island stays visible in full-screen apps on notched screens.
+- [x] 1.4.2 (published) Island panel level = statusBar + 2: macOS 26's MenuBarAgent is also at layer 25 and ordered in
+      front, so in full-screen apps the sliding menu bar hid the island (found with `--fullscreen-test`, which toggles a
+      test window in/out of full screen and logs `IslandController.debugState()`: windows above the island, occlusion).
 - [x] 1.4.1 (published) "Stay open within" slider (Settings › Island, `islandHoverReach`, default 24 pt): how far the
       pointer may stray outside the open island. Switching pages keeps the pre-switch hover area (`stickyArea`) until the
       pointer leaves, so a tab click never closes the island when the page shrinks.
@@ -47,7 +50,7 @@ The cloud session is Linux and cannot build macOS apps. Builds run on the user's
 - Dev launch flags (Sources/Ultima/DevHooks.swift): `--show-command-bar --query "x" --move N --show-settings
   --show-onboarding --onboarding-step N --settings-pane "Command Bar" --island-demo --expand-island --ask "q" --wait N
   --fan-test --autoquit-test BUNDLE_ID --island-page home|controls|apps|camera --hud volume|brightness|keyboard|mic
-  --device-demo --cleaning-demo --assistant "request" --assistant-demo listening|thinking|answer|confirm --snapshot DIR`.
+  --device-demo --cleaning-demo --fullscreen-test --assistant "request" --assistant-demo listening|thinking|answer|confirm --snapshot DIR`.
   `--assistant` really runs the request (use harmless ones). `--cleaning-demo` only draws the banner; it never blocks the keyboard. Any dev flag skips onboarding and the Downloads watcher (no prompts). Snapshots render Ultima's own windows to PNG (no Screen Recording needed;
   vibrancy doesn't render in them). The remote session cannot run `screencapture`.
 

@@ -29,7 +29,7 @@ import Island
 enum DevHooks {
     static let args = ProcessInfo.processInfo.arguments
     static var isActive: Bool {
-        args.contains { $0.hasPrefix("--show-") || ["--snapshot", "--island-demo", "--expand-island", "--ask", "--fan-test", "--autoquit-test", "--hud", "--device-demo", "--cleaning-demo", "--island-page", "--assistant", "--assistant-demo"].contains($0) }
+        args.contains { $0.hasPrefix("--show-") || ["--snapshot", "--island-demo", "--expand-island", "--ask", "--fan-test", "--autoquit-test", "--hud", "--device-demo", "--cleaning-demo", "--island-page", "--assistant", "--assistant-demo", "--fullscreen-test"].contains($0) }
     }
 
     static func value(_ flag: String) -> String? {
@@ -128,9 +128,35 @@ enum DevHooks {
                 FileHandle.standardError.write("autoquit-test: \(r)\n".data(using: .utf8)!)
             }
         }
+        if args.contains("--fullscreen-test") { fullScreenTest(app) }
         if let dir = value("--snapshot") {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay + 0.8) { snapshot(to: dir) }
         }
+    }
+
+    /// Puts a test window in and out of full screen a few times and logs whether the island is on screen.
+    static func fullScreenTest(_ app: AppDelegate) {
+        func log(_ s: String) { FileHandle.standardError.write("fullscreen-test: \(s)\n".data(using: .utf8)!) }
+        let w = NSWindow(contentRect: NSRect(x: 200, y: 200, width: 500, height: 300), styleMask: [.titled, .resizable, .closable],
+                         backing: .buffered, defer: false)
+        w.title = "Ultima full-screen test"
+        w.collectionBehavior = [.fullScreenPrimary]
+        w.isReleasedWhenClosed = false
+        NSApp.activate(ignoringOtherApps: true)
+        w.makeKeyAndOrderFront(nil)
+        var t = 1.5
+        log("start: \(app.island.debugState())")
+        for round in 1...4 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + t) { w.toggleFullScreen(nil) }
+            for dt in [0.3, 1.0, 2.5] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + t + dt) { log("round \(round) full +\(dt)s: \(app.island.debugState())") }
+            }
+            t += 3.5
+            DispatchQueue.main.asyncAfter(deadline: .now() + t) { w.toggleFullScreen(nil) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + t + 2.5) { log("round \(round) windowed: \(app.island.debugState())") }
+            t += 3.5
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + t + 0.5) { log("done"); NSApp.terminate(nil) }
     }
 
     static func snapshot(to dir: String) {

@@ -32,7 +32,10 @@ final class IslandPanel: NSPanel {
                    styleMask: [.nonactivatingPanel, .borderless, .fullSizeContentView],
                    backing: .buffered, defer: true)
         isFloatingPanel = true
-        level = .statusBar
+        // One layer above the menu bar. macOS 26's menu bar (MenuBarAgent) shares the status-bar layer and is
+        // ordered in front, so in full-screen apps, where it slides down as the pointer reaches the top, it used
+        // to cover the island. Menus that open from the menu bar (pop-up layer) still appear above the island.
+        level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 2)
         collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
         backgroundColor = .clear
         isOpaque = false
@@ -282,6 +285,24 @@ public final class IslandController {
 
     /// Hides the island on any display where the frontmost app's window fills the whole screen
     /// (unless it's allowed over full-screen apps and the display has a notch).
+    /// Test launches: one line per island describing whether it's really on screen.
+    public func debugState() -> String {
+        let list = (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]) ?? []
+        return panels.map { p in
+            let n = p.panel.windowNumber
+            let onScreen = list.contains { ($0[kCGWindowNumber as String] as? Int) == n }
+            // Windows listed before ours (front to back) that cover the top of the screen.
+            let idx = list.firstIndex { ($0[kCGWindowNumber as String] as? Int) == n } ?? list.count
+            let above = list.prefix(idx).compactMap { w -> String? in
+                guard let b = w[kCGWindowBounds as String] as? [String: CGFloat], (b["Y"] ?? 99) < 5, (b["Height"] ?? 0) > 5,
+                      (b["Width"] ?? 0) > 200 else { return nil }
+                return "\(w[kCGWindowOwnerName as String] ?? "?")/\(w[kCGWindowLayer as String] ?? "?")"
+            }
+            return "visible=\(p.panel.isVisible) activeSpace=\(p.panel.isOnActiveSpace) occluded=\(!p.panel.occlusionState.contains(.visible)) " +
+                   "cgOnScreen=\(onScreen) level=\(p.panel.level.rawValue) notch=\(p.geometry.hasNotch) above=\(above)"
+        }.joined(separator: " | ")
+    }
+
     private func checkFullScreen() {
         guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
               let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return }
