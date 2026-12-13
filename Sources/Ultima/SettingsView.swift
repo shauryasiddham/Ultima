@@ -122,7 +122,7 @@ struct CommandBarPane: View {
     @State private var newAlias = ""
     @State private var newTarget: String = ""
     @State private var confirmReset = false
-    @AppStorage("commandBarStyle") private var barStyle = CommandBarStyle.island.rawValue
+    @AppStorage("commandBarStyle") private var barStyle = CommandBarStyle.classic.rawValue
 
     var body: some View {
         Form {
@@ -132,7 +132,7 @@ struct CommandBarPane: View {
                 }
                 .pickerStyle(.segmented)
             } footer: {
-                FormNote("Island grows the command bar out of the notch, in your island colours, and reshapes it as results appear. Classic is a floating glass panel a little lower on the screen.")
+                FormNote("Classic is the floating glass panel, with a soft glow and selection in your island colours. Island grows the command bar out of the notch instead.")
             }
             Section {
                 ForEach(aliases, id: \.alias) { entry in

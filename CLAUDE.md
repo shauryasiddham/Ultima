@@ -37,6 +37,10 @@ only ever ask them to copy-paste a command or click something specific.
       quick; `IslandController.previewOpen()`). Command bar "Island" style (default; `commandBarStyle` = island|classic):
       black `NotchCardShape` grows out of the notch (level statusBar+3), height follows content via `CardHeightKey`,
       selection glows in the island colours (`commandBarAccent` env), shrinks back on close (orderOut after 0.4 s).
+- [x] 1.5.1 (published) Classic command bar is the default again (one-time reset via `commandBarStyleReset151`) and
+      polished: layered glass (accent wash, top-edge highlight, soft shadow + accent glow), height measured with
+      `CardHeightKey` and animated, spring open (scale/offset/blur on content only, never on the glass), accent divider,
+      search icon lights up while typing, accent caret, selection in island colours (softer in light mode), rows cross-fade.
 - [x] 1.4.2 (published) Island panel level = statusBar + 2: macOS 26's MenuBarAgent is also at layer 25 and ordered in
       front, so in full-screen apps the sliding menu bar hid the island (found with `--fullscreen-test`, which toggles a
       test window in/out of full screen and logs `IslandController.debugState()`: windows above the island, occlusion).

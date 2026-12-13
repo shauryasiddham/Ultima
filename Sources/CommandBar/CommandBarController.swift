@@ -45,11 +45,11 @@ final class PanelPresenter: ObservableObject {
 
 /// Settings › Command Bar › Style.
 public enum CommandBarStyle: String, CaseIterable, Identifiable {
-    case island, classic
+    case classic, island
     public var id: String { rawValue }
     public var title: String { rawValue.capitalized }
     public static var current: CommandBarStyle {
-        CommandBarStyle(rawValue: UserDefaults.standard.string(forKey: "commandBarStyle") ?? "") ?? .island
+        CommandBarStyle(rawValue: UserDefaults.standard.string(forKey: "commandBarStyle") ?? "") ?? .classic
     }
 }
 
@@ -101,7 +101,7 @@ public final class CommandBarController: NSObject {
         panel.makeKeyAndOrderFront(nil)
         installKeyMonitor()
         presenter.focusToken += 1
-        withAnimation(Motion.adaptive(Motion.smooth)) { presenter.isVisible = true }
+        withAnimation(Motion.adaptive(presenter.island ? Motion.smooth : .spring(duration: 0.42, bounce: 0.18))) { presenter.isVisible = true }
     }
 
     public func hide() {
@@ -109,14 +109,14 @@ public final class CommandBarController: NSObject {
         removeKeyMonitor()
         engine.didHide()
         let island = presenter.island
-        withAnimation(Motion.adaptive(island ? .spring(duration: 0.34, bounce: 0) : Motion.fade)) { presenter.isVisible = false }
+        withAnimation(Motion.adaptive(island ? .spring(duration: 0.34, bounce: 0) : .easeIn(duration: 0.16))) { presenter.isVisible = false }
         let work = DispatchWorkItem { [weak self] in
             guard let self, !self.presenter.isVisible else { return }
             self.panel.orderOut(nil)
         }
         hideWork = work
         // The island style shrinks back into the notch before the panel goes away.
-        DispatchQueue.main.asyncAfter(deadline: .now() + (island ? 0.4 : 0.16), execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + (island ? 0.4 : 0.2), execute: work)
     }
 
     @objc private func panelResignedKey() {

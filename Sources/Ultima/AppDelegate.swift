@@ -42,6 +42,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var controls: SystemControls { island.controls }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // 1.5.1: the polished classic panel is the default again; undo 1.5.0's island default once.
+        let defaults = UserDefaults.standard
+        if !defaults.bool(forKey: "commandBarStyleReset151") {
+            defaults.removeObject(forKey: "commandBarStyle")
+            defaults.set(true, forKey: "commandBarStyleReset151")
+        }
         if preferences.clipboardHistory { clipboard.start() }
 
         var hooks = IslandHooks()

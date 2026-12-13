@@ -43,26 +43,72 @@ struct CommandBarView: View {
         VStack(spacing: 0) {
             searchBar
             if engine.aiActive {
-                Rectangle().fill(Palette.hairline).frame(height: 1)
+                divider
                 AIAnswerView(ai: engine.services.ai)
+                    .transition(.opacity)
                 aiFooter
             } else if !engine.items.isEmpty {
-                Rectangle().fill(Palette.hairline).frame(height: 1)
+                divider
                 results
+                    .transition(.opacity)
                 footer
             }
         }
         .frame(width: width)
     }
 
+    /// A hairline that picks up the island colours in the middle and fades out at both ends.
+    private var divider: some View {
+        let accent = presenter.accent
+        return ZStack {
+            Rectangle().fill(Palette.hairline)
+            LinearGradient(colors: [.clear] + accent.map { $0.opacity(0.55) } + [.clear],
+                           startPoint: .leading, endPoint: .trailing)
+        }
+        .frame(height: 1)
+    }
+
     /// Classic: a floating glass card.
     private var classicBody: some View {
-        card(width: CommandPanel.cardWidth)
-            .panelSurface()
-            .scaleEffect(presenter.isVisible ? 1 : 0.965, anchor: .top)
-            .opacity(presenter.isVisible ? 1 : 0)
-            .padding(.top, CommandPanel.margin)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        let open = presenter.isVisible
+        let accent = presenter.accent
+        let glow = accent.first ?? .purple
+        let shape = RoundedRectangle(cornerRadius: Radius.panel + 4, style: .continuous)
+        return ZStack(alignment: .top) {
+            // The glass, sized to the measured content so height changes glide instead of jumping.
+            GlassBackground(.popover)
+                .overlay {
+                    // A faint wash of the island colours across the top of the glass.
+                    LinearGradient(colors: [glow.opacity(0.10), .clear], startPoint: .top, endPoint: .center)
+                }
+                .clipShape(shape)
+                .overlay {
+                    // Light catching the top edge, fading down the sides.
+                    shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.45), .white.opacity(0.08), .white.opacity(0.04)],
+                                                      startPoint: .top, endPoint: .bottom), lineWidth: 1)
+                }
+                .overlay { shape.stroke(Color.black.opacity(0.22), lineWidth: 0.5) }
+                .frame(width: CommandPanel.cardWidth, height: contentHeight)
+                .shadow(color: .black.opacity(0.16), radius: 6, y: 3)
+                .shadow(color: .black.opacity(0.26), radius: 34, y: 20)
+                .shadow(color: glow.opacity(0.20), radius: 48, y: 16)
+            card(width: CommandPanel.cardWidth)
+                .fixedSize(horizontal: false, vertical: true)
+                .background(GeometryReader { g in
+                    Color.clear.preference(key: CardHeightKey.self, value: g.size.height)
+                })
+                .frame(width: CommandPanel.cardWidth, height: contentHeight, alignment: .top)
+                .clipShape(shape)
+                .blur(radius: open ? 0 : 8)   // only the content: blurring the glass would break its vibrancy
+        }
+        .environment(\.commandBarAccent, accent)
+        .onPreferenceChange(CardHeightKey.self) { contentHeight = $0 }
+        .animation(Motion.adaptive(.spring(duration: 0.34, bounce: 0.12)), value: contentHeight)
+        .scaleEffect(open ? 1 : 0.94, anchor: .top)
+        .offset(y: open ? 0 : -10)
+        .opacity(open ? 1 : 0)
+        .padding(.top, CommandPanel.margin)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     /// Island: a black island that grows out of the notch, reshapes itself as results come and go,
@@ -109,14 +155,19 @@ struct CommandBarView: View {
 
     private var searchBar: some View {
         HStack(spacing: Space.m) {
-            Image(systemName: presenter.island ? "sparkle.magnifyingglass" : "magnifyingglass")
+            let lit = presenter.island || !engine.query.isEmpty
+            Image(systemName: lit ? "sparkle.magnifyingglass" : "magnifyingglass")
                 .font(.system(size: 19, weight: .medium))
-                .foregroundStyle(presenter.island
+                .foregroundStyle(lit
                                  ? AnyShapeStyle(LinearGradient(colors: presenter.accent, startPoint: .topLeading, endPoint: .bottomTrailing))
                                  : AnyShapeStyle(Palette.textSecondary))
+                .contentTransition(.symbolEffect(.replace))
+                .animation(Motion.adaptive(Motion.snappy), value: lit)
+                .frame(width: 24)
             TextField(engine.placeholder, text: $engine.query)
                 .textFieldStyle(.plain)
                 .font(Typography.searchField)
+                .tint(presenter.accent.first)
                 .focused($fieldFocused)
                 .onSubmit {}   // Return is handled by the panel's key monitor
         }
@@ -158,6 +209,7 @@ struct CommandBarView: View {
                 .padding(.vertical, Space.xs + 2)
                 .padding(.horizontal, Space.s)
                 .animation(Motion.adaptive(Motion.snappy), value: engine.selectedIndex)
+                .animation(Motion.adaptive(.easeOut(duration: 0.16)), value: engine.items.map(\.id))
             }
             .frame(height: listHeight)
             .onChange(of: engine.selectedIndex) { _, newValue in
@@ -215,8 +267,9 @@ struct ResultRow: View {
     let isSelected: Bool
     let confirmation: SearchEngine.Confirmation?
     let selectionSpace: Namespace.ID
-    /// Set in the island style: the selection glows in the island's colours.
+    /// The command bar's island colours: the selection glows in them.
     @Environment(\.commandBarAccent) private var accent
+    @Environment(\.colorScheme) private var scheme
 
     private var isConfirming: Bool { confirmation != nil }
 
@@ -255,11 +308,11 @@ struct ResultRow: View {
             if isSelected {
                 RoundedRectangle(cornerRadius: Radius.row, style: .continuous)
                     .fill(isConfirming ? AnyShapeStyle(Palette.warning.opacity(0.16))
-                          : accent.map { AnyShapeStyle(LinearGradient(colors: $0.map { $0.opacity(0.42) }, startPoint: .leading, endPoint: .trailing)) }
+                          : accent.map { AnyShapeStyle(LinearGradient(colors: $0.map { $0.opacity(scheme == .dark ? 0.42 : 0.26) }, startPoint: .leading, endPoint: .trailing)) }
                           ?? AnyShapeStyle(Palette.selection))
                     .overlay {
                         if accent != nil && !isConfirming {
-                            RoundedRectangle(cornerRadius: Radius.row, style: .continuous).strokeBorder(.white.opacity(0.12), lineWidth: 1)
+                            RoundedRectangle(cornerRadius: Radius.row, style: .continuous).strokeBorder(.white.opacity(scheme == .dark ? 0.12 : 0.35), lineWidth: 1)
                         }
                     }
                     .matchedGeometryEffect(id: "selection", in: selectionSpace)
