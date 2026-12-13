@@ -35,6 +35,22 @@ final class CommandPanel: NSPanel {
 final class PanelPresenter: ObservableObject {
     @Published var isVisible = false
     @Published var focusToken = 0
+    /// Island style: the bar grows out of the notch. Classic: a floating glass card.
+    @Published var island = true
+    /// The notch (or, without one, the menu bar strip) the island-style bar grows from.
+    @Published var notch = CGSize(width: 190, height: 32)
+    /// The island's two colours (Settings › Island › Colors).
+    @Published var accent: [Color] = [.purple, .cyan]
+}
+
+/// Settings › Command Bar › Style.
+public enum CommandBarStyle: String, CaseIterable, Identifiable {
+    case island, classic
+    public var id: String { rawValue }
+    public var title: String { rawValue.capitalized }
+    public static var current: CommandBarStyle {
+        CommandBarStyle(rawValue: UserDefaults.standard.string(forKey: "commandBarStyle") ?? "") ?? .island
+    }
 }
 
 public final class CommandBarController: NSObject {
@@ -74,6 +90,11 @@ public final class CommandBarController: NSObject {
 
     public func show() {
         hideWork?.cancel()
+        let island = CommandBarStyle.current == .island
+        if !presenter.isVisible { presenter.island = island }
+        // Island style sits just above Ultima's island (which is one layer above the menu bar).
+        panel.level = island ? NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 3) : .statusBar
+        presenter.accent = Self.accentColors()
         position()
         engine.prepareForShow()
         panel.alphaValue = 1
@@ -87,29 +108,53 @@ public final class CommandBarController: NSObject {
         guard presenter.isVisible else { return }
         removeKeyMonitor()
         engine.didHide()
-        withAnimation(Motion.adaptive(Motion.fade)) { presenter.isVisible = false }
+        let island = presenter.island
+        withAnimation(Motion.adaptive(island ? .spring(duration: 0.34, bounce: 0) : Motion.fade)) { presenter.isVisible = false }
         let work = DispatchWorkItem { [weak self] in
             guard let self, !self.presenter.isVisible else { return }
             self.panel.orderOut(nil)
         }
         hideWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16, execute: work)
+        // The island style shrinks back into the notch before the panel goes away.
+        DispatchQueue.main.asyncAfter(deadline: .now() + (island ? 0.4 : 0.16), execute: work)
     }
 
     @objc private func panelResignedKey() {
         hide()
     }
 
-    /// Centered horizontally on the screen with the mouse, about a fifth of the way down.
+    /// Island style: hanging from the notch of the screen with the mouse. Classic: centered, about a fifth
+    /// of the way down.
     private func position() {
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main ?? NSScreen.screens[0]
+        if presenter.island {
+            let top = screen.safeAreaInsets.top
+            if top > 0, let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea {
+                presenter.notch = CGSize(width: screen.frame.width - left.width - right.width, height: top)
+            } else {
+                presenter.notch = CGSize(width: 190, height: max(24, screen.frame.maxY - screen.visibleFrame.maxY))
+            }
+            let size = panel.frame.size
+            panel.setFrameOrigin(NSPoint(x: screen.frame.midX - size.width / 2, y: screen.frame.maxY - size.height))
+            return
+        }
         let vf = screen.visibleFrame
         let cardTop = vf.maxY - vf.height * 0.18
         let frame = panel.frame
         let origin = NSPoint(x: vf.midX - frame.width / 2,
                              y: cardTop + CommandPanel.margin - frame.height)
         panel.setFrameOrigin(origin)
+    }
+
+    /// The island's colours, read from its saved settings (the command bar doesn't depend on the island module).
+    static func accentColors() -> [Color] {
+        let d = UserDefaults.standard
+        func color(_ key: String, _ fallback: Int) -> Color {
+            let v = d.object(forKey: key) as? Int ?? fallback
+            return Color(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255)
+        }
+        return [color("islandColorStart", 0x7C3AED), color("islandColorEnd", 0x0891B2)]
     }
 
     // MARK: - Keyboard

@@ -50,6 +50,15 @@ public final class IslandAppearance: ObservableObject {
         }
     }
 
+    /// How the island's content arrives when it opens (or changes) and leaves when it closes.
+    public enum OpenStyle: String, CaseIterable, Identifiable {
+        case morph, unfold, liquid, fade
+        public var id: String { rawValue }
+        public var title: String { rawValue.capitalized }
+        /// Read by `AnyTransition.islandContent`; kept in step with `IslandAppearance.openStyle`.
+        public static var current: OpenStyle = .morph
+    }
+
     /// The volume / brightness / keyboard-light pop-up.
     public enum HUDStyle: String, CaseIterable, Identifiable {
         case segments, bar, wings, slim, big
@@ -148,6 +157,9 @@ public final class IslandAppearance: ObservableObject {
     @Published public var closeDelay: Double { didSet { defaults.set(closeDelay, forKey: "islandCloseDelay") } }
     /// How far (points) the pointer can stray outside the open island before it counts as leaving.
     @Published public var hoverReach: Double { didSet { defaults.set(hoverReach, forKey: "islandHoverReach") } }
+    @Published public var openStyle: OpenStyle {
+        didSet { defaults.set(openStyle.rawValue, forKey: "islandOpenStyle"); OpenStyle.current = openStyle }
+    }
     @Published public var motion: MotionStyle { didSet { defaults.set(motion.rawValue, forKey: "islandMotion"); Motion.island = motion.animation } }
 
     /// Size: points added to (or taken from) the closed island around the camera, and the open island's size.
@@ -205,6 +217,7 @@ public final class IslandAppearance: ObservableObject {
         closeDelay = d.object(forKey: "islandCloseDelay") as? Double ?? 0.3
         hoverReach = d.object(forKey: "islandHoverReach") as? Double ?? 24
         motion = MotionStyle(rawValue: d.string(forKey: "islandMotion") ?? "") ?? .smooth
+        openStyle = OpenStyle(rawValue: d.string(forKey: "islandOpenStyle") ?? "") ?? .morph
         notchWidth = d.object(forKey: "islandNotchWidth") as? Double ?? 0
         notchHeight = d.object(forKey: "islandNotchHeight") as? Double ?? 0
         openWidth = d.object(forKey: "islandOpenWidth") as? Double ?? 600
@@ -230,6 +243,7 @@ public final class IslandAppearance: ObservableObject {
             }
         }
         Motion.island = motion.animation
+        OpenStyle.current = openStyle
     }
 
     /// The notch outline with the size adjustments applied (screens with a real notch only).

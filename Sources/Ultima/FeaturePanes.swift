@@ -176,10 +176,21 @@ struct IslandPane: View {
                     ForEach(IslandAppearance.MotionStyle.allCases) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
+                LabeledContent("Open animation") {
+                    HStack {
+                        Picker("", selection: $appearance.openStyle) {
+                            ForEach(IslandAppearance.OpenStyle.allCases) { Text($0.title).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        Button("Preview") { island.previewOpen() }
+                    }
+                }
+                .onChange(of: appearance.openStyle) { _, _ in island.previewOpen() }
             } header: {
                 Text("Timing")
             } footer: {
-                FormNote("How long the pointer rests on the notch before the island opens, how far the pointer can drift outside the open island before it counts as leaving (raise it if the island closes while you reach for the tabs), and how long it waits after you move away before closing. Motion: Smooth glides with a hint of spring, Bouncy springs more, Snappy is quickest.")
+                FormNote("How long the pointer rests on the notch before the island opens, how far the pointer can drift outside the open island before it counts as leaving (raise it if the island closes while you reach for the tabs), and how long it waits after you move away before closing. Motion: Smooth glides with a hint of spring, Bouncy springs more, Snappy is quickest. Open animation: Morph stretches the content out of the notch, Unfold rolls it down like a blind, Liquid pops it out of a droplet, Fade blurs it in.")
             }
             Section {
                 LayoutPreview(appearance: appearance)

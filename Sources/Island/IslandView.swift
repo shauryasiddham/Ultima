@@ -867,18 +867,57 @@ struct IslandPressStyle: ButtonStyle {
 
 // MARK: - Fluid transitions
 
-private struct BlurScale: ViewModifier {
-    let blur: CGFloat
-    let scale: CGFloat
+/// Squashes, blurs and nudges content, always from the top edge (where the notch is).
+private struct Stretch: ViewModifier {
+    var x: CGFloat = 1
+    var y: CGFloat = 1
+    var blur: CGFloat = 0
+    var offset: CGFloat = 0
     func body(content: Content) -> some View {
-        content.blur(radius: blur).scaleEffect(scale, anchor: .top)
+        content.blur(radius: blur).scaleEffect(x: x, y: y, anchor: .top).offset(y: offset)
+    }
+}
+
+/// Reveals content from the top down, like a blind rolling open.
+private struct Reveal: ViewModifier {
+    let progress: CGFloat
+    func body(content: Content) -> some View {
+        content.mask(alignment: .top) {
+            Rectangle().scaleEffect(x: 1, y: max(progress, 0.001), anchor: .top)
+        }
     }
 }
 
 extension AnyTransition {
-    /// Content melting in and out of the island: fades, de-blurs and settles from slightly smaller.
+    /// Content arriving in and leaving the island, in the style chosen in Settings › Island.
+    /// Arrivals start a beat after the shape begins to grow; departures are quick so the content is gone
+    /// before the shape tucks back into the notch.
     static func islandContent(scale: CGFloat) -> AnyTransition {
-        .modifier(active: BlurScale(blur: 6, scale: scale), identity: BlurScale(blur: 0, scale: 1)).combined(with: .opacity)
+        let settled = Stretch()
+        let leave = AnyTransition.modifier(active: Stretch(x: 0.97, y: 0.82, blur: 8, offset: -4), identity: settled)
+            .combined(with: .opacity).animation(Motion.adaptive(.easeIn(duration: 0.14)))
+        switch IslandAppearance.OpenStyle.current {
+        case .morph:
+            // Pulled out of the notch: starts narrow and flat, stretches to full size.
+            let arrive = AnyTransition.modifier(active: Stretch(x: 0.72, y: 0.3, blur: 12), identity: settled)
+                .combined(with: .opacity).animation(Motion.adaptive(Motion.island).delay(0.04))
+            return .asymmetric(insertion: arrive, removal: leave)
+        case .unfold:
+            // Rolls down from the notch, then rolls back up.
+            let arrive = AnyTransition.modifier(active: Reveal(progress: 0), identity: Reveal(progress: 1))
+                .combined(with: .modifier(active: Stretch(blur: 4, offset: -10), identity: settled))
+                .combined(with: .opacity).animation(Motion.adaptive(Motion.island).delay(0.03))
+            let rollUp = AnyTransition.modifier(active: Reveal(progress: 0), identity: Reveal(progress: 1))
+                .combined(with: .opacity).animation(Motion.adaptive(.easeIn(duration: 0.18)))
+            return .asymmetric(insertion: arrive, removal: rollUp)
+        case .liquid:
+            // Pops out of a droplet with a little bounce.
+            let arrive = AnyTransition.modifier(active: Stretch(x: 0.3, y: 0.3, blur: 18, offset: -8), identity: settled)
+                .combined(with: .opacity).animation(Motion.adaptive(.spring(duration: 0.55, bounce: 0.34)).delay(0.03))
+            return .asymmetric(insertion: arrive, removal: leave)
+        case .fade:
+            return .modifier(active: Stretch(x: scale, y: scale, blur: 6), identity: settled).combined(with: .opacity)
+        }
     }
 }
 

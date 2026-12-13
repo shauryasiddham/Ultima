@@ -11,6 +11,7 @@ struct CommandBarView: View {
 
     @FocusState private var fieldFocused: Bool
     @State private var lastMouse: CGPoint = .zero
+    @State private var contentHeight: CGFloat = 60
     @Namespace private var selectionSpace
 
     static let rowHeight: CGFloat = 46
@@ -28,6 +29,17 @@ struct CommandBarView: View {
     static let maxListHeight: CGFloat = 8 * rowHeight + 12
 
     var body: some View {
+        Group {
+            if presenter.island { islandBody } else { classicBody }
+        }
+        .onChange(of: presenter.focusToken) {
+            fieldFocused = true
+            lastMouse = NSEvent.mouseLocation   // ignore the cursor until it actually moves
+        }
+    }
+
+    /// The search field, results and footer (the same in both styles).
+    private func card(width: CGFloat) -> some View {
         VStack(spacing: 0) {
             searchBar
             if engine.aiActive {
@@ -40,25 +52,68 @@ struct CommandBarView: View {
                 footer
             }
         }
-        .frame(width: CommandPanel.cardWidth)
-        .panelSurface()
-        .scaleEffect(presenter.isVisible ? 1 : 0.965, anchor: .top)
-        .opacity(presenter.isVisible ? 1 : 0)
-        .padding(.top, CommandPanel.margin)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .onChange(of: presenter.focusToken) {
-            fieldFocused = true
-            lastMouse = NSEvent.mouseLocation   // ignore the cursor until it actually moves
+        .frame(width: width)
+    }
+
+    /// Classic: a floating glass card.
+    private var classicBody: some View {
+        card(width: CommandPanel.cardWidth)
+            .panelSurface()
+            .scaleEffect(presenter.isVisible ? 1 : 0.965, anchor: .top)
+            .opacity(presenter.isVisible ? 1 : 0)
+            .padding(.top, CommandPanel.margin)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    /// Island: a black island that grows out of the notch, reshapes itself as results come and go,
+    /// and tucks back into the notch when it closes.
+    private var islandBody: some View {
+        let open = presenter.isVisible
+        let notch = presenter.notch
+        let width = open ? CommandPanel.cardWidth : notch.width
+        let height = open ? contentHeight + notch.height : notch.height
+        let shape = NotchCardShape(bottomRadius: open ? 30 : 10, shoulder: open ? 14 : 6)
+        let accent = presenter.accent
+        return ZStack(alignment: .top) {
+            shape
+                .fill(Color.black)
+                .overlay {
+                    // A thin line of the island's colours along the lower edge.
+                    shape.stroke(LinearGradient(colors: accent, startPoint: .leading, endPoint: .trailing), lineWidth: 1.2)
+                        .mask(LinearGradient(colors: [.clear, .clear, .white], startPoint: .top, endPoint: .bottom))
+                        .opacity(open ? 0.85 : 0)
+                }
+                .frame(width: width, height: height)
+                .shadow(color: .black.opacity(open ? 0.5 : 0), radius: 30, y: 16)
+                .shadow(color: (accent.first ?? .purple).opacity(open ? 0.22 : 0), radius: 44, y: 12)
+            // Inset from the curved shoulders and corners so nothing touches the edge.
+            card(width: CommandPanel.cardWidth - 36)
+                .background(GeometryReader { g in
+                    Color.clear.preference(key: CardHeightKey.self, value: g.size.height)
+                })
+                .padding(.top, notch.height)
+                .frame(width: width, height: height, alignment: .top)
+                .clipShape(shape)
+                .opacity(open ? 1 : 0)
+                .blur(radius: open ? 0 : 10)
         }
+        .environment(\.colorScheme, .dark)
+        .environment(\.commandBarAccent, accent)
+        .onPreferenceChange(CardHeightKey.self) { contentHeight = $0 }
+        .animation(Motion.adaptive(open ? .spring(duration: 0.5, bounce: 0.22) : .spring(duration: 0.34, bounce: 0)), value: open)
+        .animation(Motion.adaptive(.spring(duration: 0.38, bounce: 0.14)), value: contentHeight)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     // MARK: Search field
 
     private var searchBar: some View {
         HStack(spacing: Space.m) {
-            Image(systemName: "magnifyingglass")
+            Image(systemName: presenter.island ? "sparkle.magnifyingglass" : "magnifyingglass")
                 .font(.system(size: 19, weight: .medium))
-                .foregroundStyle(Palette.textSecondary)
+                .foregroundStyle(presenter.island
+                                 ? AnyShapeStyle(LinearGradient(colors: presenter.accent, startPoint: .topLeading, endPoint: .bottomTrailing))
+                                 : AnyShapeStyle(Palette.textSecondary))
             TextField(engine.placeholder, text: $engine.query)
                 .textFieldStyle(.plain)
                 .font(Typography.searchField)
@@ -160,6 +215,8 @@ struct ResultRow: View {
     let isSelected: Bool
     let confirmation: SearchEngine.Confirmation?
     let selectionSpace: Namespace.ID
+    /// Set in the island style: the selection glows in the island's colours.
+    @Environment(\.commandBarAccent) private var accent
 
     private var isConfirming: Bool { confirmation != nil }
 
@@ -197,7 +254,14 @@ struct ResultRow: View {
         .background {
             if isSelected {
                 RoundedRectangle(cornerRadius: Radius.row, style: .continuous)
-                    .fill(isConfirming ? Palette.warning.opacity(0.16) : Palette.selection)
+                    .fill(isConfirming ? AnyShapeStyle(Palette.warning.opacity(0.16))
+                          : accent.map { AnyShapeStyle(LinearGradient(colors: $0.map { $0.opacity(0.42) }, startPoint: .leading, endPoint: .trailing)) }
+                          ?? AnyShapeStyle(Palette.selection))
+                    .overlay {
+                        if accent != nil && !isConfirming {
+                            RoundedRectangle(cornerRadius: Radius.row, style: .continuous).strokeBorder(.white.opacity(0.12), lineWidth: 1)
+                        }
+                    }
                     .matchedGeometryEffect(id: "selection", in: selectionSpace)
             }
         }

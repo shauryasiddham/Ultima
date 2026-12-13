@@ -184,6 +184,19 @@ public final class IslandController {
     /// Settings previews.
     public func previewDeviceAlert() { devices.preview() }
 
+    /// Settings preview: opens the island for a moment, then closes it, to show the open animation.
+    public func previewOpen() {
+        open()
+        pinWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.pinned = false
+            self.setExpanded(false)
+        }
+        pinWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8, execute: work)
+    }
+
     public func previewHUD() {
         controls.refresh()
         model.showHUD(.volume, value: controls.muted ? 0 : controls.volume, muted: controls.muted)

@@ -32,6 +32,11 @@ only ever ask them to copy-paste a command or click something specific.
       NOT yet verified: holding the talk key + speech (needs the user to grant microphone/speech), speaking replies,
       fan helper install (user must click Install and enter their password). Also: installer moves a stray file left at
       /Library/PrivilegedHelperTools by iFan into the folder; island stays visible in full-screen apps on notched screens.
+- [x] 1.5.0 (published) Island "Open animation" (Settings › Island › Timing: Morph default / Unfold / Liquid / Fade;
+      `IslandAppearance.OpenStyle.current` read by `AnyTransition.islandContent`; arrivals delayed a beat, departures
+      quick; `IslandController.previewOpen()`). Command bar "Island" style (default; `commandBarStyle` = island|classic):
+      black `NotchCardShape` grows out of the notch (level statusBar+3), height follows content via `CardHeightKey`,
+      selection glows in the island colours (`commandBarAccent` env), shrinks back on close (orderOut after 0.4 s).
 - [x] 1.4.2 (published) Island panel level = statusBar + 2: macOS 26's MenuBarAgent is also at layer 25 and ordered in
       front, so in full-screen apps the sliding menu bar hid the island (found with `--fullscreen-test`, which toggles a
       test window in/out of full screen and logs `IslandController.debugState()`: windows above the island, occlusion).

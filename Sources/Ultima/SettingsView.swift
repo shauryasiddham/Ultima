@@ -122,9 +122,18 @@ struct CommandBarPane: View {
     @State private var newAlias = ""
     @State private var newTarget: String = ""
     @State private var confirmReset = false
+    @AppStorage("commandBarStyle") private var barStyle = CommandBarStyle.island.rawValue
 
     var body: some View {
         Form {
+            Section {
+                Picker("Style", selection: $barStyle) {
+                    ForEach(CommandBarStyle.allCases) { Text($0.title).tag($0.rawValue) }
+                }
+                .pickerStyle(.segmented)
+            } footer: {
+                FormNote("Island grows the command bar out of the notch, in your island colours, and reshapes it as results appear. Classic is a floating glass panel a little lower on the screen.")
+            }
             Section {
                 ForEach(aliases, id: \.alias) { entry in
                     HStack {
