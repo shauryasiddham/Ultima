@@ -73,6 +73,9 @@ public final class IslandController {
     private var stickyArea: NSRect?
     private var lastHitArea: NSRect?
     private var hiddenForFullScreen = Set<CGDirectDisplayID>()
+    /// The screens the islands were built for (see `screensChanged`).
+    private var builtFor: [String] = []
+    private var redrawWork: DispatchWorkItem?
     /// After a button closes the island, it stays closed until the pointer leaves it.
     private var holdClosed = false
     /// Opened from the command bar: stays open until the pointer visits and leaves it, you click elsewhere, or 10 s pass.
@@ -120,15 +123,23 @@ public final class IslandController {
         if showCalendar { calendar.start() }
         let nc = NotificationCenter.default
         observers.append(nc.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
-            self?.rebuild()
+            self?.screensChanged()
         })
         let wnc = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification] {
-            observers.append(wnc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+            observers.append(wnc.addObserver(forName: name, object: nil, queue: .main) { [weak self] n in
                 self?.checkFullScreen()
+                if n.name == NSWorkspace.activeSpaceDidChangeNotification { self?.redrawSoon() }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { self?.checkFullScreen() }
             })
         }
+        // While a Space slides in (entering or leaving full screen), macOS briefly hides the island window, and
+        // animations that run then can get stuck: a volume pop-up kept its icon but lost its bar and percentage.
+        observers.append(nc.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: nil, queue: .main) { [weak self] n in
+            guard let self, let w = n.object as? IslandPanel, self.panels.contains(where: { $0.panel === w }),
+                  w.occlusionState.contains(.visible) else { return }
+            self.redrawSoon()
+        })
         // Hover: a cheap rectangle test on mouse movement (no Accessibility needed for mouse events).
         if let g = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved], handler: { [weak self] _ in self?.mouseMoved() }) {
             monitors.append(g)
@@ -204,9 +215,49 @@ public final class IslandController {
 
     // MARK: Panels
 
+    /// macOS reports a screen change every time an app enters or leaves full screen, even though nothing changed.
+    /// Rebuilding then threw away the island mid-animation (a volume pop-up lost its numbers and flickered),
+    /// so only rebuild when a display, its size or its notch really changed.
+    private func screensChanged() {
+        if Self.screenLayout() == builtFor {
+            checkFullScreen()
+            redrawSoon()
+        } else {
+            rebuild()
+        }
+    }
+
+    /// Draws the closed island's content again, now and once the switch has settled, without animating.
+    private func redrawSoon() {
+        redrawWork?.cancel()
+        redraw()
+        let work = DispatchWorkItem { [weak self] in self?.redraw() }
+        redrawWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
+    }
+
+    private func redraw() {
+        guard !model.expanded else { return }
+        var t = Transaction()
+        t.disablesAnimations = true
+        withTransaction(t) { model.redrawToken &+= 1 }
+    }
+
+    static func screenLayout() -> [String] {
+        NSScreen.screens.map { s in
+            let id = (s.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.intValue ?? 0
+            let g = NotchGeometry(screen: s)
+            return "\(id) \(s.frame) \(g.width)x\(g.height) \(g.hasNotch)"
+        }
+    }
+
+    /// Test launches: identifies the island windows, to check they survive a full-screen switch.
+    public var panelNumbers: [Int] { panels.map { $0.panel.windowNumber } }
+
     private func rebuild() {
         for p in panels { p.panel.orderOut(nil) }
         panels = []
+        builtFor = Self.screenLayout()
         guard enabled else { return }
         let notched = NSScreen.screens.filter { NotchGeometry(screen: $0).hasNotch }
         let screens: [NSScreen]

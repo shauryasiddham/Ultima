@@ -29,7 +29,7 @@ import Island
 enum DevHooks {
     static let args = ProcessInfo.processInfo.arguments
     static var isActive: Bool {
-        args.contains { $0.hasPrefix("--show-") || ["--snapshot", "--island-demo", "--expand-island", "--ask", "--fan-test", "--autoquit-test", "--hud", "--device-demo", "--cleaning-demo", "--island-page", "--assistant", "--assistant-demo", "--fullscreen-test"].contains($0) }
+        args.contains { $0.hasPrefix("--show-") || ["--snapshot", "--island-demo", "--expand-island", "--ask", "--fan-test", "--autoquit-test", "--hud", "--device-demo", "--cleaning-demo", "--island-page", "--assistant", "--assistant-demo", "--fullscreen-test", "--hud-fullscreen-test"].contains($0) }
     }
 
     static func value(_ flag: String) -> String? {
@@ -129,6 +129,7 @@ enum DevHooks {
             }
         }
         if args.contains("--fullscreen-test") { fullScreenTest(app) }
+        if let dir = value("--hud-fullscreen-test") { hudFullScreenTest(app, dir: dir) }
         if let dir = value("--snapshot") {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay + 0.8) { snapshot(to: dir) }
         }
@@ -157,6 +158,71 @@ enum DevHooks {
             t += 3.5
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + t + 0.5) { log("done"); NSApp.terminate(nil) }
+    }
+
+    /// Volume/brightness pop-ups while a test window goes in and out of full screen (never touches the real volume).
+    /// Logs main-thread stalls and saves island frames to `dir`.
+    static func hudFullScreenTest(_ app: AppDelegate, dir: String) {
+        func log(_ s: String) { FileHandle.standardError.write("hud-test: \(s)\n".data(using: .utf8)!) }
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let w = NSWindow(contentRect: NSRect(x: 200, y: 200, width: 500, height: 300), styleMask: [.titled, .resizable, .closable],
+                         backing: .buffered, defer: false)
+        w.title = "Ultima HUD test"
+        w.collectionBehavior = [.fullScreenPrimary]
+        w.isReleasedWhenClosed = false
+        NSApp.activate(ignoringOtherApps: true)
+        w.makeKeyAndOrderFront(nil)
+        let start = Date()
+        var last = Date()
+        Timer.scheduledTimer(withTimeInterval: 0.01, repeats: true) { _ in
+            let now = Date()
+            let gap = now.timeIntervalSince(last)
+            if gap > 0.08 { log(String(format: "stall %.0f ms at %.2f s", gap * 1000, now.timeIntervalSince(start))) }
+            last = now
+        }
+        let nc = NotificationCenter.default
+        _ = nc.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
+            let sc = NSScreen.screens.map { "top=\($0.safeAreaInsets.top) visible=\($0.visibleFrame.maxY)/\($0.frame.maxY)" }
+            log(String(format: "screen parameters changed at %.2f s: ", Date().timeIntervalSince(start)) + sc.joined(separator: ", "))
+        }
+        _ = nc.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: nil, queue: .main) { n in
+            guard let win = n.object as? NSWindow, String(describing: type(of: win)).contains("Island") else { return }
+            log(String(format: "island occlusion visible=%@ at %.2f s", win.occlusionState.contains(.visible) ? "yes" : "no",
+                       Date().timeIntervalSince(start)))
+        }
+        let m = app.island.model
+        let before = app.island.panelNumbers
+        var value = 0.3
+        func burst(at t: Double, kind: IslandModel.HUD.Kind, presses: Int) {
+            for i in 0..<presses {
+                DispatchQueue.main.asyncAfter(deadline: .now() + t + Double(i) * 0.11) {
+                    value = min(1, max(0, value + (i % 7 < 5 ? 0.0625 : -0.0625)))
+                    m.showHUD(kind, value: value)
+                }
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { log("enter full screen"); w.toggleFullScreen(nil) }
+        burst(at: 1.6, kind: .volume, presses: 8)      // during the space switch
+        burst(at: 3.5, kind: .volume, presses: 12)
+        burst(at: 5.4, kind: .brightness, presses: 6)
+        burst(at: 6.35, kind: .volume, presses: 4)     // right as the previous one is leaving
+        burst(at: 7.6, kind: .brightness, presses: 10)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 9.2) { log("exit full screen"); w.toggleFullScreen(nil) }
+        burst(at: 9.25, kind: .volume, presses: 8)
+        var frame = 0
+        Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { _ in
+            let t = Date().timeIntervalSince(start)
+            guard dir != "none", t > 1.4, t < 11.5 else { return }
+            for window in NSApp.windows where window is NSPanel && window.isVisible && String(describing: type(of: window)).contains("Island") {
+                guard let view = window.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
+                view.cacheDisplay(in: view.bounds, to: rep)
+                if let png = rep.representation(using: .png, properties: [:]) {
+                    try? png.write(to: URL(fileURLWithPath: String(format: "%@/f%03d-%.2f.png", dir, frame, t)))
+                }
+            }
+            frame += 1
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 12) { log("done, \(frame) frames; island windows \(before == app.island.panelNumbers ? "kept" : "REBUILT") \(before) -> \(app.island.panelNumbers)"); NSApp.terminate(nil) }
     }
 
     static func snapshot(to dir: String) {

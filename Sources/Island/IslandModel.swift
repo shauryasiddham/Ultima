@@ -151,6 +151,8 @@ public final class IslandModel: ObservableObject {
     @Published public internal(set) var activities: [Activity] = []
     @Published public internal(set) var toast: Toast?
     @Published public internal(set) var hud: HUD?
+    /// Bumped after a Space or full-screen switch: the closed island's content is drawn again from scratch.
+    @Published var redrawToken = 0
     @Published public internal(set) var cleaning: Cleaning?
     @Published public private(set) var assistant: AssistantState?
     /// The microphone level while Jarvis listens. Separate, so only the orb redraws 20 times a second.

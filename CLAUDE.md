@@ -41,6 +41,14 @@ only ever ask them to copy-paste a command or click something specific.
       polished: layered glass (accent wash, top-edge highlight, soft shadow + accent glow), height measured with
       `CardHeightKey` and animated, spring open (scale/offset/blur on content only, never on the glass), accent divider,
       search icon lights up while typing, accent caret, selection in island colours (softer in light mode), rows cross-fade.
+- [x] 1.5.2 (published) Volume/brightness pop-up glitching in full-screen apps (bar + percentage vanished, flicker).
+      Causes found with `--hud-fullscreen-test DIR|none` (bursts of pop-ups while a test window enters/leaves full
+      screen; logs main-thread stalls, occlusion and screen-parameter events, saves island frames; "none" = no frames):
+      (1) macOS posts didChangeScreenParameters on every full-screen switch with nothing changed, and the controller
+      rebuilt every island window: now `screensChanged()` rebuilds only if `screenLayout()` differs. (2) Animations that
+      run while the island window is briefly occluded during the Space slide get stuck: on occlusion→visible, Space
+      change and screen-parameter change, `redrawSoon()` bumps `model.redrawToken` (now and +0.6 s, no animation,
+      skipped while open), which is `.id` on IslandView's root. Re-id'ing only HUDRow left stuck dimmed ancestors.
 - [x] 1.4.2 (published) Island panel level = statusBar + 2: macOS 26's MenuBarAgent is also at layer 25 and ordered in
       front, so in full-screen apps the sliding menu bar hid the island (found with `--fullscreen-test`, which toggles a
       test window in/out of full screen and logs `IslandController.debugState()`: windows above the island, occlusion).
@@ -59,7 +67,7 @@ The cloud session is Linux and cannot build macOS apps. Builds run on the user's
 - Dev launch flags (Sources/Ultima/DevHooks.swift): `--show-command-bar --query "x" --move N --show-settings
   --show-onboarding --onboarding-step N --settings-pane "Command Bar" --island-demo --expand-island --ask "q" --wait N
   --fan-test --autoquit-test BUNDLE_ID --island-page home|controls|apps|camera --hud volume|brightness|keyboard|mic
-  --device-demo --cleaning-demo --fullscreen-test --assistant "request" --assistant-demo listening|thinking|answer|confirm --snapshot DIR`.
+  --device-demo --cleaning-demo --fullscreen-test --hud-fullscreen-test DIR|none --assistant "request" --assistant-demo listening|thinking|answer|confirm --snapshot DIR`.
   `--assistant` really runs the request (use harmless ones). `--cleaning-demo` only draws the banner; it never blocks the keyboard. Any dev flag skips onboarding and the Downloads watcher (no prompts). Snapshots render Ultima's own windows to PNG (no Screen Recording needed;
   vibrancy doesn't render in them). The remote session cannot run `screencapture`.
 

@@ -223,6 +223,8 @@ struct IslandView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .animation(Motion.adaptive(Motion.island), value: size)
+        // A fresh copy after a Space switch: animations caught mid-switch can't stay stuck (see IslandController).
+        .id(model.redrawToken)
     }
 
     // MARK: Compact (closed)
