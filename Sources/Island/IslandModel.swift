@@ -408,9 +408,11 @@ final class NowPlayingSource {
             self?.handle(n.userInfo, player: .spotify)
         })
         // If something is already playing and you've allowed Ultima before, pick it up without asking.
-        for player in [IslandModel.NowPlaying.Player.spotify, .music] where Self.isRunning(player) && Self.canAutomate(player, ask: false) {
+        // Off the main thread: on macOS 27 the permission check itself can wait forever (Ultima once sat
+        // frozen at launch for a day inside it, so nothing appeared and clicking the app did nothing).
+        for player in [IslandModel.NowPlaying.Player.spotify, .music] where Self.isRunning(player) {
             queue.async { [weak self] in
-                guard let info = Self.currentInfo(player) else { return }
+                guard Self.canAutomate(player, ask: false), let info = Self.currentInfo(player) else { return }
                 DispatchQueue.main.async { self?.handle(info, player: player) }
             }
         }
@@ -425,6 +427,7 @@ final class NowPlayingSource {
     }
 
     /// Whether Ultima may send Apple Events to the player; with ask = false this never shows a prompt.
+    /// It can block for a long time, so never call it on the main thread.
     static func canAutomate(_ p: IslandModel.NowPlaying.Player, ask: Bool) -> Bool {
         let target = NSAppleEventDescriptor(bundleIdentifier: bundleID(p))
         guard let desc = target.aeDesc else { return false }

@@ -59,14 +59,18 @@ public enum SystemActions {
     }
 }
 
-/// Runs AppleScript on the main thread (NSAppleScript requirement) and reports errors.
+/// Runs AppleScript one script at a time on a background queue and reports errors on the main thread.
+/// Never on the main thread: a script waits for its target app and for macOS's permission prompt, and a stuck
+/// one would freeze all of Ultima (the island, the command bar and Settings).
 public enum AppleScript {
+    private static let queue = DispatchQueue(label: "ultima.applescript", qos: .userInitiated)
+
     public static func run(_ source: String, completion: ((String?) -> Void)? = nil) {
-        DispatchQueue.main.async {
+        queue.async {
             var error: NSDictionary?
             NSAppleScript(source: source)?.executeAndReturnError(&error)
             let message = error?[NSAppleScript.errorMessage] as? String
-            completion?(message)
+            if let completion { DispatchQueue.main.async { completion(message) } }
         }
     }
 }

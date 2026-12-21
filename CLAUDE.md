@@ -49,6 +49,11 @@ only ever ask them to copy-paste a command or click something specific.
       run while the island window is briefly occluded during the Space slide get stuck: on occlusion→visible, Space
       change and screen-parameter change, `redrawSoon()` bumps `model.redrawToken` (now and +0.6 s, no animation,
       skipped while open), which is `.id` on IslandView's root. Re-id'ing only HUDRow left stuck dimmed ancestors.
+- [x] 1.5.3 (published) Launch freeze: on macOS 27.4 beta, `AEDeterminePermissionToAutomateTarget` (even with ask=false) never
+      returned, and NowPlayingSource.start() called it on the main thread inside applicationDidFinishLaunching, so the app
+      sat frozen for a day (no island, clicking the app did nothing). Diagnosed with `sample PID`. The check now runs on
+      NowPlayingSource's queue, and `AppleScript.run` executes on its own serial background queue (completion on main).
+      Rule: never send Apple Events, run AppleScript or wait on TCC on the main thread.
 - [x] 1.4.2 (published) Island panel level = statusBar + 2: macOS 26's MenuBarAgent is also at layer 25 and ordered in
       front, so in full-screen apps the sliding menu bar hid the island (found with `--fullscreen-test`, which toggles a
       test window in/out of full screen and logs `IslandController.debugState()`: windows above the island, occlusion).
