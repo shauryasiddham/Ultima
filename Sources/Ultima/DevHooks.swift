@@ -1,6 +1,8 @@
 import AppKit
 import SwiftUI
 import Island
+import DesignSystem
+import Assistant
 
 /// Developer-only launch flags so changes can be checked without touching the keyboard.
 /// Inert unless Ultima is launched with these arguments (normal launches never pass them).
@@ -29,7 +31,7 @@ import Island
 enum DevHooks {
     static let args = ProcessInfo.processInfo.arguments
     static var isActive: Bool {
-        args.contains { $0.hasPrefix("--show-") || ["--snapshot", "--island-demo", "--expand-island", "--ask", "--fan-test", "--autoquit-test", "--hud", "--device-demo", "--cleaning-demo", "--island-page", "--assistant", "--assistant-demo", "--fullscreen-test", "--hud-fullscreen-test"].contains($0) }
+        args.contains { $0.hasPrefix("--show-") || ["--snapshot", "--island-demo", "--expand-island", "--ask", "--fan-test", "--autoquit-test", "--hud", "--device-demo", "--cleaning-demo", "--island-page", "--assistant", "--assistant-demo", "--fullscreen-test", "--hud-fullscreen-test", "--page-test", "--mic-test"].contains($0) }
     }
 
     static func value(_ flag: String) -> String? {
@@ -59,6 +61,12 @@ enum DevHooks {
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay) { app.commandBar.engine.move(n) }
                 delay += 0.4
             }
+            if args.contains("--enter") {   // presses Return on the selected row (really runs it: use harmless ones)
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                    if app.commandBar.engine.perform(.primary) { app.commandBar.hide() }
+                }
+                delay += 1.0
+            }
         }
         if args.contains("--island-demo") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
@@ -73,7 +81,7 @@ enum DevHooks {
             let page = value("--island-page").flatMap(IslandModel.Page.init(rawValue:)) ?? .home
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                 app.island.model.page = page
-                withAnimation(nil) { app.island.model.expanded = true }
+                app.island.open()
             }
             delay += 1.2
         }
@@ -130,9 +138,43 @@ enum DevHooks {
         }
         if args.contains("--fullscreen-test") { fullScreenTest(app) }
         if let dir = value("--hud-fullscreen-test") { hudFullScreenTest(app, dir: dir) }
+        if let dir = value("--page-test") { pageTest(app, dir: dir) }
+        if args.contains("--mic-test") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                Assistant.microphoneSelfTest(cycles: 4) { FileHandle.standardError.write("mic-test: \($0)\n".data(using: .utf8)!) }
+            }
+        }
         if let dir = value("--snapshot") {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay + 0.8) { snapshot(to: dir) }
         }
+    }
+
+    /// Opens the island and clicks through its tabs, saving island frames every 30 ms to DIR, to check page transitions.
+    static func pageTest(_ app: AppDelegate, dir: String) {
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let start = Date()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { app.island.open() }
+        for (t, page) in [(1.4, IslandModel.Page.controls), (2.6, .apps), (3.8, .home)] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + t) { withAnimation(Motion.island) { app.island.model.page = page } }
+        }
+        var frame = 0
+        Timer.scheduledTimer(withTimeInterval: 0.03, repeats: true) { _ in
+            let t = Date().timeIntervalSince(start)
+            guard t > 1.3, t < 4.6 else { return }
+            for window in NSApp.windows where window is NSPanel && window.isVisible && String(describing: type(of: window)).contains("Island") {
+                guard let view = window.contentView else { continue }
+                // Just the island itself (top centre), so frames come fast enough to see the motion.
+                let b = view.bounds, h: CGFloat = 330
+                let area = NSRect(x: b.midX - 280, y: view.isFlipped ? 0 : b.maxY - h, width: 560, height: h)
+                guard let rep = view.bitmapImageRepForCachingDisplay(in: area) else { continue }
+                view.cacheDisplay(in: area, to: rep)
+                if let png = rep.representation(using: .png, properties: [:]) {
+                    try? png.write(to: URL(fileURLWithPath: String(format: "%@/f%03d-%.2f.png", dir, frame, t)))
+                }
+            }
+            frame += 1
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { NSApp.terminate(nil) }
     }
 
     /// Puts a test window in and out of full screen a few times and logs whether the island is on screen.

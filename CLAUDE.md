@@ -54,6 +54,15 @@ only ever ask them to copy-paste a command or click something specific.
       sat frozen for a day (no island, clicking the app did nothing). Diagnosed with `sample PID`. The check now runs on
       NowPlayingSource's queue, and `AppleScript.run` executes on its own serial background queue (completion on main).
       Rule: never send Apple Events, run AppleScript or wait on TCC on the main thread.
+- [x] 1.6.0 (published) Crash fix: holding the Jarvis talk key crashed Ultima (AVAudioEngine installTap threw an ObjC
+      exception, likely after a mic/headphone change). SpeechListener now makes a fresh AVAudioEngine per session and wraps
+      tap/start/stop in `ObjCSafety.catching` (new tiny ObjC target); failures become a "microphone busy" message. Verified
+      with `--mic-test` (launch via `open -n … --args --mic-test`, else TCC sees the terminal as responsible and skips).
+      New commands: Pick Color (NSColorSampler → hex copied; click path NOT verified remotely), Keep Awake for 1 Hour
+      (`SystemToggles.keepAwake(for:)`, verified), island confirmations via `IslandHooks.notify` (Keep Awake, Copy IP,
+      Empty Trash, Hidden Files, Eject). Island page switches slide sideways (`AnyTransition.islandPage`, `model.pageForward`);
+      Settings panes fade. Dev flags: `--enter` (press Return in the command bar), `--page-test DIR`, `--mic-test`;
+      `--expand-island` now uses `island.open()` (pinned) so a stray pointer doesn't close it before the snapshot.
 - [x] 1.4.2 (published) Island panel level = statusBar + 2: macOS 26's MenuBarAgent is also at layer 25 and ordered in
       front, so in full-screen apps the sliding menu bar hid the island (found with `--fullscreen-test`, which toggles a
       test window in/out of full screen and logs `IslandController.debugState()`: windows above the island, occlusion).
@@ -72,7 +81,7 @@ The cloud session is Linux and cannot build macOS apps. Builds run on the user's
 - Dev launch flags (Sources/Ultima/DevHooks.swift): `--show-command-bar --query "x" --move N --show-settings
   --show-onboarding --onboarding-step N --settings-pane "Command Bar" --island-demo --expand-island --ask "q" --wait N
   --fan-test --autoquit-test BUNDLE_ID --island-page home|controls|apps|camera --hud volume|brightness|keyboard|mic
-  --device-demo --cleaning-demo --fullscreen-test --hud-fullscreen-test DIR|none --assistant "request" --assistant-demo listening|thinking|answer|confirm --snapshot DIR`.
+  --device-demo --cleaning-demo --fullscreen-test --hud-fullscreen-test DIR|none --assistant "request" --assistant-demo listening|thinking|answer|confirm --enter --page-test DIR --mic-test --snapshot DIR`.
   `--assistant` really runs the request (use harmless ones). `--cleaning-demo` only draws the banner; it never blocks the keyboard. Any dev flag skips onboarding and the Downloads watcher (no prompts). Snapshots render Ultima's own windows to PNG (no Screen Recording needed;
   vibrancy doesn't render in them). The remote session cannot run `screencapture`.
 

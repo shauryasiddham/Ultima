@@ -67,13 +67,21 @@ public enum SystemToggles {
 
     /// Prevents display and system sleep until toggled off or Ultima quits.
     public static func toggleKeepAwake() {
-        if let p = caffeinate, p.isRunning {
-            p.terminate()
-            caffeinate = nil
-        } else {
-            // -w ties it to Ultima's lifetime, so it can never outlive the app.
-            caffeinate = Shell.run("/usr/bin/caffeinate", ["-di", "-w", "\(ProcessInfo.processInfo.processIdentifier)"])
-        }
+        isKeepingAwake ? stopKeepAwake() : keepAwake(for: nil)
+    }
+
+    /// Keeps the Mac awake for `seconds`, or until stopped when nil. Replaces any earlier keep-awake.
+    public static func keepAwake(for seconds: TimeInterval?) {
+        stopKeepAwake()
+        // -w ties it to Ultima's lifetime, so it can never outlive the app; -t ends it on its own.
+        var args = ["-di", "-w", "\(ProcessInfo.processInfo.processIdentifier)"]
+        if let seconds { args += ["-t", "\(Int(seconds))"] }
+        caffeinate = Shell.run("/usr/bin/caffeinate", args)
+    }
+
+    public static func stopKeepAwake() {
+        if let p = caffeinate, p.isRunning { p.terminate() }
+        caffeinate = nil
     }
 
     // MARK: Finder

@@ -75,6 +75,9 @@ struct SettingsView: View {
                 }
             }
             .formStyle(.grouped)
+            .id(pane)
+            .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 8)), removal: .opacity))
+            .animation(Motion.adaptive(.easeOut(duration: 0.2)), value: pane)
             .navigationTitle((pane ?? .general).rawValue)
         }
         .frame(minWidth: 740, minHeight: 540)

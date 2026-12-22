@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import SystemKit
+import UltimaCore
 
 /// System Settings panes and built-in commands. These don't change at runtime.
 enum StaticCatalog {
@@ -75,7 +76,8 @@ enum StaticCatalog {
         let perform: () -> Void
     }
 
-    static func commands(openSettings: @escaping () -> Void) -> [Command] {
+    static func commands(openSettings: @escaping () -> Void,
+                         notify: @escaping (String, Color, String, String?) -> Void = { _, _, _, _ in }) -> [Command] {
         [
             Command(id: "cmd:lock", title: "Lock Screen", subtitle: "Lock your Mac", symbol: "lock.fill", tint: .gray,
                     keywords: ["lock"], dangerous: false, perform: SystemActions.lockScreen),
@@ -86,7 +88,11 @@ enum StaticCatalog {
             Command(id: "cmd:darkmode", title: "Toggle Dark Mode", subtitle: "Switch between light and dark", symbol: "circle.lefthalf.filled", tint: .gray,
                     keywords: ["dark mode", "light mode", "appearance", "theme"], dangerous: false, perform: { SystemActions.toggleDarkMode() }),
             Command(id: "cmd:emptytrash", title: "Empty Trash", subtitle: "Permanently erase items in the Trash", symbol: "trash.fill", tint: .gray,
-                    keywords: ["delete", "bin"], dangerous: true, perform: { SystemActions.emptyTrash() }),
+                    keywords: ["delete", "bin"], dangerous: true, perform: {
+                        SystemActions.emptyTrash { error in
+                            if error == nil { notify("trash.fill", .gray, "Trash emptied", nil) }
+                        }
+                    }),
             Command(id: "cmd:screensaver", title: "Start Screen Saver", subtitle: "", symbol: "sparkles.tv", tint: .teal,
                     keywords: [], dangerous: false, perform: SystemActions.startScreenSaver),
             Command(id: "cmd:hideothers", title: "Hide Other Apps", subtitle: "Declutter everything but the current app", symbol: "eye.slash.fill", tint: .gray,
@@ -104,14 +110,40 @@ enum StaticCatalog {
             Command(id: "cmd:mute", title: "Toggle Mute", subtitle: "Silence or restore sound", symbol: "speaker.slash.fill", tint: .gray,
                     keywords: ["sound", "volume", "audio"], dangerous: false, perform: { SystemToggles.setMuted(nil) }),
             Command(id: "cmd:keepawake", title: "Keep Awake", subtitle: "Stop your Mac sleeping (run again to stop)", symbol: "cup.and.saucer.fill", tint: .brown,
-                    keywords: ["caffeinate", "no sleep", "awake"], dangerous: false, perform: SystemToggles.toggleKeepAwake),
+                    keywords: ["caffeinate", "no sleep", "awake"], dangerous: false, perform: {
+                        SystemToggles.toggleKeepAwake()
+                        SystemToggles.isKeepingAwake
+                            ? notify("cup.and.saucer.fill", .orange, "Keep Awake is on", "Your Mac won't sleep until you turn it off")
+                            : notify("moon.zzz.fill", .indigo, "Keep Awake is off", "Your Mac can sleep normally again")
+                    }),
+            Command(id: "cmd:keepawake1h", title: "Keep Awake for 1 Hour", subtitle: "Stops on its own after an hour", symbol: "cup.and.saucer.fill", tint: .orange,
+                    keywords: ["caffeinate", "no sleep", "awake", "hour"], dangerous: false, perform: {
+                        SystemToggles.keepAwake(for: 3600)
+                        let until = Date().addingTimeInterval(3600).formatted(date: .omitted, time: .shortened)
+                        notify("cup.and.saucer.fill", .orange, "Keeping awake until \(until)", nil)
+                    }),
+            Command(id: "cmd:colorpicker", title: "Pick Color", subtitle: "Click anywhere on screen to copy its colour code", symbol: "eyedropper.full", tint: .pink,
+                    keywords: ["colour", "color picker", "eyedropper", "hex", "sample"], dangerous: false, perform: { pickColor(notify: notify) }),
             Command(id: "cmd:hiddenfiles", title: "Toggle Hidden Files", subtitle: "Show or hide hidden files in Finder", symbol: "eye.fill", tint: .gray,
-                    keywords: ["dotfiles", "show hidden", "finder"], dangerous: false, perform: SystemToggles.toggleHiddenFiles),
+                    keywords: ["dotfiles", "show hidden", "finder"], dangerous: false, perform: {
+                        SystemToggles.toggleHiddenFiles()
+                        notify("eye.fill", .gray, "Hidden files toggled", "Finder restarts to apply it")
+                    }),
             Command(id: "cmd:eject", title: "Eject All Disks", subtitle: "Safely eject external drives", symbol: "eject.fill", tint: .gray,
-                    keywords: ["unmount", "usb", "drive"], dangerous: false, perform: SystemToggles.ejectAllDisks),
+                    keywords: ["unmount", "usb", "drive"], dangerous: false, perform: {
+                        SystemToggles.ejectAllDisks()
+                        notify("eject.fill", .gray, "Ejecting drives", "Wait for them to disappear before unplugging")
+                    }),
             Command(id: "cmd:copyip", title: "Copy IP Address", subtitle: "Your address on this network", symbol: "network", tint: .blue,
                     keywords: ["ip", "local address"], dangerous: false,
-                    perform: { if let ip = SystemToggles.localIPAddress() { Paster.setPlainText(ip) } }),
+                    perform: {
+                        if let ip = SystemToggles.localIPAddress() {
+                            Paster.setPlainText(ip)
+                            notify("network", .blue, "Copied \(ip)", nil)
+                        } else {
+                            notify("wifi.slash", .orange, "No network address", "You don't seem to be connected")
+                        }
+                    }),
             Command(id: "cmd:restartfinder", title: "Restart Finder", subtitle: "Fixes a stuck Finder", symbol: "face.smiling", tint: .blue,
                     keywords: ["relaunch"], dangerous: false, perform: { SystemToggles.restartApp(bundleID: "com.apple.finder") }),
             Command(id: "cmd:restartdock", title: "Restart Dock", subtitle: "Fixes a stuck Dock or Mission Control", symbol: "dock.rectangle", tint: .gray,
@@ -123,6 +155,18 @@ enum StaticCatalog {
             Command(id: "cmd:ultima-quit", title: "Quit Ultima", subtitle: "", symbol: "xmark.circle.fill", tint: .gray,
                     keywords: ["exit"], dangerous: false, perform: { NSApp.terminate(nil) }),
         ]
+    }
+
+    /// Shows macOS's magnifier; the clicked colour's hex code is copied. Waits for the command bar to close first.
+    static func pickColor(notify: @escaping (String, Color, String, String?) -> Void) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            NSColorSampler().show { picked in
+                guard let c = picked?.usingColorSpace(.sRGB) else { return }
+                let hex = ColorHex.string(red: Double(c.redComponent), green: Double(c.greenComponent), blue: Double(c.blueComponent))
+                Paster.setPlainText(hex)
+                notify("eyedropper.full", Color(nsColor: c), "Copied \(hex)", nil)
+            }
+        }
     }
 
     /// Asks every regular app (except Finder and Ultima) to quit, so each can save its work.

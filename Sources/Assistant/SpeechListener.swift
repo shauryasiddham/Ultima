@@ -1,5 +1,6 @@
 import AVFoundation
 import Speech
+import ObjCSafety
 
 /// Turns your voice into text while you hold the talk key. Uses Apple's on-device recognition when the
 /// Mac supports it, so audio never leaves the Mac. Reports a live transcript and the microphone level.
@@ -7,7 +8,9 @@ final class SpeechListener {
     var onTranscript: (String) -> Void = { _ in }
     var onLevel: (Double) -> Void = { _ in }
 
-    private let engine = AVAudioEngine()
+    /// Made fresh for every session: an engine kept from before remembers the old microphone's format, and after
+    /// AirPods or another mic connect or disconnect, macOS rejects it with an exception that used to crash Ultima.
+    private var engine = AVAudioEngine()
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var recognizer: SFSpeechRecognizer?
@@ -50,17 +53,30 @@ final class SpeechListener {
         req.addsPunctuation = true
         request = req
 
-        let input = engine.inputNode
-        let format = input.outputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0 else { throw ListenError.noMicrophone }
-        input.removeTap(onBus: 0)
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
-            self?.request?.append(buffer)
-            let level = Self.level(buffer)
-            DispatchQueue.main.async { self?.onLevel(level) }
+        engine = AVAudioEngine()
+        var node: AVAudioInputNode?
+        var hardware: AVAudioFormat?
+        _ = ObjCSafety.catching {
+            node = engine.inputNode
+            hardware = node?.outputFormat(forBus: 0)
         }
-        engine.prepare()
-        try engine.start()
+        guard let input = node, let format = hardware, format.sampleRate > 0, format.channelCount > 0 else {
+            throw ListenError.noMicrophone
+        }
+        var startError: Error?
+        let problem = ObjCSafety.catching {
+            input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
+                self?.request?.append(buffer)
+                let level = Self.level(buffer)
+                DispatchQueue.main.async { self?.onLevel(level) }
+            }
+            engine.prepare()
+            do { try engine.start() } catch { startError = error }
+        }
+        if problem != nil || startError != nil {
+            stopEverything()
+            throw ListenError.microphoneBusy
+        }
         isListening = true
 
         task = r.recognitionTask(with: req) { [weak self] result, error in
@@ -103,8 +119,10 @@ final class SpeechListener {
     }
 
     private func stopAudio() {
-        if engine.isRunning { engine.stop() }
-        engine.inputNode.removeTap(onBus: 0)
+        _ = ObjCSafety.catching {
+            if engine.isRunning { engine.stop() }
+            engine.inputNode.removeTap(onBus: 0)
+        }
         isListening = false
     }
 
@@ -128,11 +146,12 @@ final class SpeechListener {
     }
 
     enum ListenError: LocalizedError {
-        case unavailable, noMicrophone
+        case unavailable, noMicrophone, microphoneBusy
         var errorDescription: String? {
             switch self {
             case .unavailable: return "Speech recognition isn't available right now."
             case .noMicrophone: return "No microphone found."
+            case .microphoneBusy: return "The microphone just changed or is busy. Try again in a moment."
             }
         }
     }

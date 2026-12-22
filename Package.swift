@@ -32,9 +32,11 @@ let package = Package(
         .target(name: "CommandBar", dependencies: ["UltimaCore", "DesignSystem", "SystemKit", "Clipboard", "AI"], path: "Sources/CommandBar"),
         // Feature: the Dynamic Island.
         .target(name: "Island", dependencies: ["UltimaCore", "DesignSystem", "SystemKit", "AI"], path: "Sources/Island"),
+        // Catches Objective-C exceptions from Apple APIs so they can't crash the app.
+        .target(name: "ObjCSafety", path: "Sources/ObjCSafety"),
         // Feature: Jarvis, the voice assistant (hold a key, speak; Claude Code CLI for hard requests).
         .target(
-            name: "Assistant", dependencies: ["UltimaCore", "DesignSystem", "SystemKit", "Island"], path: "Sources/Assistant",
+            name: "Assistant", dependencies: ["UltimaCore", "DesignSystem", "SystemKit", "Island", "ObjCSafety"], path: "Sources/Assistant",
             linkerSettings: [.unsafeFlags(["-Xlinker", "-weak_framework", "-Xlinker", "FoundationModels"])]
         ),
         // Feature: quit apps you've stopped using.

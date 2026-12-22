@@ -56,6 +56,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hooks.showAnswer = { model.showAnswer($0) }
         hooks.beginActivity = { model.beginActivity($0) }
         hooks.endActivity = { model.endActivity($0) }
+        hooks.notify = { symbol, tint, title, subtitle in
+            model.showToast(symbol: symbol, tint: tint, title: title, subtitle: subtitle, duration: 2.6)
+        }
 
         var services = CommandBarServices(
             usage: usage, clipboard: clipboard, snippets: snippets, commands: customCommands, ai: ai, island: hooks,

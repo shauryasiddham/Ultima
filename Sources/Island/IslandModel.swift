@@ -159,7 +159,11 @@ public final class IslandModel: ObservableObject {
     public let voice = VoiceLevel()
     /// Answers the confirm question (set by the assistant).
     public var assistantAnswer: (Bool) -> Void = { _ in }
-    @Published public var page: Page = .home
+    @Published public var page: Page = .home {
+        didSet { pageForward = (Page.allCases.firstIndex(of: page) ?? 0) >= (Page.allCases.firstIndex(of: oldValue) ?? 0) }
+    }
+    /// Whether the last page switch went to a tab further right (pages slide in from that side).
+    public private(set) var pageForward = true
     @Published public internal(set) var nextEvent: Event?
     @Published public internal(set) var answer: AIService?
     @Published public internal(set) var now = Date()

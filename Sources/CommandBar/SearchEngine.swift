@@ -12,6 +12,8 @@ public struct IslandHooks {
     public var showAnswer: (AIService) -> Void = { _ in }
     public var beginActivity: (String) -> UUID = { _ in UUID() }
     public var endActivity: (UUID) -> Void = { _ in }
+    /// A short confirmation on the island after a command that otherwise does its work silently.
+    public var notify: (_ symbol: String, _ tint: Color, _ title: String, _ subtitle: String?) -> Void = { _, _, _, _ in }
     public init() {}
 }
 
@@ -297,7 +299,7 @@ public final class SearchEngine: ObservableObject {
                            kind: "Settings", actions: [.init("Open") { NSWorkspace.shared.open(StaticCatalog.url(for: pane)) }])
             }
         }
-        for cmd in StaticCatalog.commands(openSettings: services.openSettings) {
+        for cmd in StaticCatalog.commands(openSettings: services.openSettings, notify: services.island.notify) {
             add(cmd.id, cmd.title, cmd.keywords, boost: 0.02) {
                 var item = SearchItem(id: cmd.id, title: cmd.title, subtitle: cmd.subtitle.isEmpty ? nil : cmd.subtitle,
                                       icon: .symbol(cmd.symbol, cmd.tint), kind: "Command", actions: [.init("Run", perform: cmd.perform)])

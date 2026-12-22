@@ -122,6 +122,22 @@ public final class Assistant: ObservableObject {
         model.setAssistant(.init(phase: .listening))
     }
 
+    /// Test launches: starts and stops the microphone a few times in a row. Runs only if access was already
+    /// granted (never asks), and nothing heard is used.
+    public static func microphoneSelfTest(cycles: Int, log: @escaping (String) -> Void) {
+        guard SpeechListener.hasAccess else { log("no microphone/speech access; skipped"); return }
+        let listener = SpeechListener()
+        func run(_ i: Int) {
+            guard i < cycles else { log("done"); return }
+            do { try listener.start(); log("cycle \(i): listening") } catch { log("cycle \(i): \(error.localizedDescription)") }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                listener.cancel()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { run(i + 1) }
+            }
+        }
+        run(0)
+    }
+
     public func stopListening() {
         guard listening else { return }
         listening = false

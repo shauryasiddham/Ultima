@@ -324,7 +324,7 @@ struct IslandView: View {
                 case .camera: CameraPage()
                 }
             }
-            .transition(.asymmetric(insertion: .islandContent(scale: 0.96), removal: .opacity.animation(Motion.fade)))
+            .transition(.islandPage(forward: model.pageForward))
             Spacer(minLength: 0)
         }
         .padding(.bottom, Layout.bottom)
@@ -891,6 +891,19 @@ private struct Reveal: ViewModifier {
 }
 
 extension AnyTransition {
+    /// Switching pages on the open island: the new page glides in from the side of the tab you picked
+    /// while the old one dissolves in place (so the two never collide while the island resizes).
+    static func islandPage(forward: Bool) -> AnyTransition {
+        let arrive = AnyTransition.modifier(active: Stretch(x: 0.98, y: 0.98, blur: 6), identity: Stretch())
+            .combined(with: .offset(x: forward ? 34 : -34))
+            .combined(with: .opacity)
+            .animation(Motion.adaptive(.spring(duration: 0.38, bounce: 0.1)).delay(0.03))
+        let leave = AnyTransition.modifier(active: Stretch(x: 0.98, y: 0.98, blur: 6), identity: Stretch())
+            .combined(with: .opacity)
+            .animation(Motion.adaptive(.easeIn(duration: 0.12)))
+        return .asymmetric(insertion: arrive, removal: leave)
+    }
+
     /// Content arriving in and leaving the island, in the style chosen in Settings › Island.
     /// Arrivals start a beat after the shape begins to grow; departures are quick so the content is gone
     /// before the shape tucks back into the notch.
