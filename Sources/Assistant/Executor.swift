@@ -293,9 +293,26 @@ enum Files {
 // MARK: - Shortcuts
 
 enum Shortcuts {
+    /// `shortcuts list` takes about a second, and actions run on the main thread, so the list is loaded in the
+    /// background while you talk (`warm()`) and only fetched on the spot if it isn't ready yet.
+    private static var cached: [String] = []
+    private static let queue = DispatchQueue(label: "ultima.shortcuts", qos: .utility)
+
+    static func warm() {
+        queue.async {
+            let list = load()
+            DispatchQueue.main.async { if !list.isEmpty { cached = list } }
+        }
+    }
+
+    private static func load() -> [String] {
+        guard let out = Shell.output("/usr/bin/shortcuts", ["list"]) else { return [] }
+        return out.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
     static func match(_ name: String) -> String? {
-        guard let out = Shell.output("/usr/bin/shortcuts", ["list"]) else { return nil }
-        let all = out.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let all = cached.isEmpty ? load() : cached
+        if cached.isEmpty { cached = all }
         let n = name.lowercased()
         return all.first { $0.lowercased() == n } ?? all.first { $0.lowercased().hasPrefix(n) } ?? all.first { $0.lowercased().contains(n) }
     }

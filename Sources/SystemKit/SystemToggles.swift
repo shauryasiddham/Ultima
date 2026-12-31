@@ -87,11 +87,14 @@ public enum SystemToggles {
     // MARK: Finder
 
     public static func toggleHiddenFiles() {
-        let current = Shell.output("/usr/bin/defaults", ["read", "com.apple.finder", "AppleShowAllFiles"])?
-            .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let on = !(current == "1" || current == "true" || current == "yes")
-        Shell.run("/usr/bin/defaults", ["write", "com.apple.finder", "AppleShowAllFiles", "-bool", on ? "true" : "false"])
-        restartApp(bundleID: "com.apple.finder")
+        // Off the main thread: `defaults` is a separate program and the command bar shouldn't wait for it.
+        DispatchQueue.global(qos: .userInitiated).async {
+            let current = Shell.output("/usr/bin/defaults", ["read", "com.apple.finder", "AppleShowAllFiles"])?
+                .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let on = !(current == "1" || current == "true" || current == "yes")
+            _ = Shell.output("/usr/bin/defaults", ["write", "com.apple.finder", "AppleShowAllFiles", "-bool", on ? "true" : "false"])
+            DispatchQueue.main.async { restartApp(bundleID: "com.apple.finder") }
+        }
     }
 
     public static func ejectAllDisks() {

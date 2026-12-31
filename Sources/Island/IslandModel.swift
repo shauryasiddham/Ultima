@@ -1,11 +1,13 @@
 import AppKit
 import Combine
 import EventKit
+import IOKit
 import IOKit.ps
 import SwiftUI
 import UltimaCore
 import DesignSystem
 import AI
+import SystemKit
 
 /// Everything the island can show. Sources push into it; the view decides what wins the space.
 public final class IslandModel: ObservableObject {
@@ -120,6 +122,18 @@ public final class IslandModel: ObservableObject {
         public var percent: Int
         public var charging: Bool
         public var onAC: Bool
+    }
+
+    /// The battery widget's extra details. Read when the widget appears; energy use is measured at most every 20 s.
+    public struct BatteryDetails: Equatable {
+        public var healthPercent: Int?
+        public var cycles: Int?
+        /// Set when macOS flags the battery (e.g. "Service Recommended").
+        public var condition: String?
+        public var minutesToEmpty: Int?
+        public var minutesToFull: Int?
+        /// nil while the first measurement is still running.
+        public var topApps: [PowerUser]?
     }
 
     /// Things the island's buttons ask the app to do.
@@ -276,6 +290,70 @@ public final class IslandModel: ObservableObject {
     }
 
     public func refreshBatteryNow() { refreshBattery() }
+
+    @Published public internal(set) var batteryDetails: BatteryDetails?
+    private var lastPowerSample = Date.distantPast
+    private let powerQueue = DispatchQueue(label: "ultima.power", qos: .utility)
+
+    /// Health, time left and (every 20 s at most) which apps use the most energy. `top` needs about a second
+    /// to measure, so it runs on a background queue and the widget shows "Checking…" until then.
+    public func refreshBatteryDetails() {
+        refreshBattery()
+        guard battery != nil else { batteryDetails = nil; return }
+        var d = Self.readBatteryDetails()
+        d.topApps = batteryDetails?.topApps
+        if d != batteryDetails { batteryDetails = d }
+        guard Date().timeIntervalSince(lastPowerSample) > 20 else { return }
+        lastPowerSample = Date()
+        powerQueue.async { [weak self] in
+            let out = Shell.output("/usr/bin/top", ["-l", "2", "-s", "1", "-n", "25", "-o", "power", "-stats", "pid,power,command"]) ?? ""
+            let samples = PowerUsage.parseTop(out)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                let me = ProcessInfo.processInfo.processIdentifier
+                let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
+                let names = apps.compactMap(\.localizedName)
+                let ranked = PowerUsage.rank(samples.filter { $0.pid != me }) { s in
+                    if let app = apps.first(where: { $0.processIdentifier == s.pid }), let name = app.localizedName {
+                        return (name: name, iconPath: app.bundleURL?.path)
+                    }
+                    guard let owner = PowerUsage.owner(of: s.command, among: names) else { return nil }
+                    return (name: owner, iconPath: apps.first { $0.localizedName == owner }?.bundleURL?.path)
+                }
+                self.batteryDetails?.topApps = ranked
+            }
+        }
+    }
+
+    /// Cycle count and capacity from the battery's IORegistry entry; time left and condition from IOKit's power
+    /// sources (the same estimate the menu bar shows). No permissions needed.
+    static func readBatteryDetails() -> BatteryDetails {
+        var d = BatteryDetails()
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"))
+        if service != 0 {
+            var props: Unmanaged<CFMutableDictionary>?
+            if IORegistryEntryCreateCFProperties(service, &props, kCFAllocatorDefault, 0) == KERN_SUCCESS,
+               let dict = props?.takeRetainedValue() as? [String: Any] {
+                let data = dict["BatteryData"] as? [String: Any]
+                d.cycles = dict["CycleCount"] as? Int
+                let design = (data?["DesignCapacity"] ?? dict["DesignCapacity"]) as? Int
+                let nominal = (data?["NominalChargeCapacity"] ?? dict["NominalChargeCapacity"] ?? dict["AppleRawMaxCapacity"]) as? Int
+                d.healthPercent = BatteryMath.healthPercent(design: design, nominal: nominal)
+            }
+            IOObjectRelease(service)
+        }
+        if let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+           let list = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef] {
+            for source in list {
+                guard let desc = IOPSGetPowerSourceDescription(info, source)?.takeUnretainedValue() as? [String: Any],
+                      (desc[kIOPSTypeKey] as? String) == kIOPSInternalBatteryType else { continue }
+                if let m = desc[kIOPSTimeToEmptyKey] as? Int, m > 0 { d.minutesToEmpty = m }
+                if let m = desc[kIOPSTimeToFullChargeKey] as? Int, m > 0 { d.minutesToFull = m }
+                if let c = desc["BatteryHealthCondition"] as? String, !c.isEmpty { d.condition = c }
+            }
+        }
+        return d
+    }
 
     func refreshBattery() {
         let b = Self.readBattery()

@@ -97,7 +97,7 @@ public final class IslandAppearance: ObservableObject {
 
     /// A widget on the open island's Home page.
     public enum HomeWidget: String, CaseIterable, Codable, Identifiable {
-        case music, system, timers, actions, controls, calendar, assistant
+        case music, system, timers, actions, controls, calendar, assistant, battery
         public var id: String { rawValue }
         public var title: String {
             switch self {
@@ -108,6 +108,7 @@ public final class IslandAppearance: ObservableObject {
             case .controls: return "Volume and brightness"
             case .calendar: return "Next event"
             case .assistant: return "Jarvis"
+            case .battery: return "Battery"
             }
         }
         public var symbol: String {
@@ -119,6 +120,7 @@ public final class IslandAppearance: ObservableObject {
             case .controls: return "slider.horizontal.3"
             case .calendar: return "calendar"
             case .assistant: return "waveform"
+            case .battery: return "battery.75percent"
             }
         }
     }
@@ -138,7 +140,8 @@ public final class IslandAppearance: ObservableObject {
 
     public static let defaultLayout: [WidgetSlot] = [
         WidgetSlot(.music), WidgetSlot(.system), WidgetSlot(.timers), WidgetSlot(.actions),
-        WidgetSlot(.calendar, wide: true), WidgetSlot(.controls, enabled: false, wide: true), WidgetSlot(.assistant, enabled: false, wide: true),
+        WidgetSlot(.calendar, wide: true), WidgetSlot(.battery, wide: true), WidgetSlot(.controls, enabled: false, wide: true),
+        WidgetSlot(.assistant, enabled: false, wide: true),
     ]
 
     private let defaults = UserDefaults.standard

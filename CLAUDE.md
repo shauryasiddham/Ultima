@@ -63,6 +63,14 @@ only ever ask them to copy-paste a command or click something specific.
       Empty Trash, Hidden Files, Eject). Island page switches slide sideways (`AnyTransition.islandPage`, `model.pageForward`);
       Settings panes fade. Dev flags: `--enter` (press Return in the command bar), `--page-test DIR`, `--mic-test`;
       `--expand-island` now uses `island.open()` (pinned) so a stray pointer doesn't close it before the snapshot.
+- [x] 1.7.0 (published) Battery widget on the island's Home page (`HomeWidget.battery`, on by default, wide): ring, time left/to full
+      (IOPS), health = NominalChargeCapacity/DesignCapacity and cycles (AppleSmartBattery IORegistry), top 3 energy apps from
+      `top -l 2 -s 1 -o power -stats pid,power,command` on a background queue at most every 20 s (helpers folded into their app;
+      pure parsing in UltimaCore/Battery.swift). Memory leak fixed: `.contentTransition(.numericText)` kept ~0.7 MB per
+      volume/brightness change forever (app reached 300-430 MB after days); removed from HUDRow and the sliders. Found with the
+      new dev flag `--stress N --phases island,hud,hudsame,hudgap,toast,commandbar,cbshow,cbquery` (logs phys_footprint; command
+      bar plateaus ~110 MB = caches, not a leak). Also off the main thread now: `shortcuts list` (cached, warmed when Jarvis
+      starts listening) and Toggle Hidden Files. Still on main: Jarvis's file search (mdfind) inside Executor.run.
 - [x] 1.4.2 (published) Island panel level = statusBar + 2: macOS 26's MenuBarAgent is also at layer 25 and ordered in
       front, so in full-screen apps the sliding menu bar hid the island (found with `--fullscreen-test`, which toggles a
       test window in/out of full screen and logs `IslandController.debugState()`: windows above the island, occlusion).

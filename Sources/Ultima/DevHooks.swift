@@ -31,7 +31,7 @@ import Assistant
 enum DevHooks {
     static let args = ProcessInfo.processInfo.arguments
     static var isActive: Bool {
-        args.contains { $0.hasPrefix("--show-") || ["--snapshot", "--island-demo", "--expand-island", "--ask", "--fan-test", "--autoquit-test", "--hud", "--device-demo", "--cleaning-demo", "--island-page", "--assistant", "--assistant-demo", "--fullscreen-test", "--hud-fullscreen-test", "--page-test", "--mic-test"].contains($0) }
+        args.contains { $0.hasPrefix("--show-") || ["--snapshot", "--island-demo", "--expand-island", "--ask", "--fan-test", "--autoquit-test", "--hud", "--device-demo", "--cleaning-demo", "--island-page", "--assistant", "--assistant-demo", "--fullscreen-test", "--hud-fullscreen-test", "--page-test", "--mic-test", "--stress"].contains($0) }
     }
 
     static func value(_ flag: String) -> String? {
@@ -139,6 +139,7 @@ enum DevHooks {
         if args.contains("--fullscreen-test") { fullScreenTest(app) }
         if let dir = value("--hud-fullscreen-test") { hudFullScreenTest(app, dir: dir) }
         if let dir = value("--page-test") { pageTest(app, dir: dir) }
+        if let rounds = value("--stress").flatMap(Int.init) { stressTest(app, rounds: rounds) }
         if args.contains("--mic-test") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
                 Assistant.microphoneSelfTest(cycles: 4) { FileHandle.standardError.write("mic-test: \($0)\n".data(using: .utf8)!) }
@@ -147,6 +148,58 @@ enum DevHooks {
         if let dir = value("--snapshot") {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay + 0.8) { snapshot(to: dir) }
         }
+    }
+
+    /// Memory used by this process right now, in MB (the same number Activity Monitor shows).
+    static func footprintMB() -> Double {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let kr = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+        }
+        return kr == KERN_SUCCESS ? Double(info.phys_footprint) / 1_048_576 : -1
+    }
+
+    /// Repeats everyday actions many times and logs memory after each kind, to find what makes memory grow.
+    /// Phases: island open/close with page switches, volume pop-ups, toasts, command bar searches.
+    static func stressTest(_ app: AppDelegate, rounds: Int) {
+        func log(_ s: String) { FileHandle.standardError.write("stress: \(s)\n".data(using: .utf8)!) }
+        let m = app.island.model
+        let queries = ["saf", "2*(3+4)", "settings", "clip", "timer 5m", "keep awake", "define cat", "ps", "win", "@a"]
+        let phases: [(String, Double, (Int) -> Void)] = [
+            ("island", 0.5, { i in
+                if i % 2 == 0 { app.island.open() } else { withAnimation(Motion.island) { m.expanded = false } }
+                m.page = [.home, .controls, .apps][i % 3]
+            }),
+            ("hud", 0.12, { i in m.showHUD(i % 2 == 0 ? .volume : .brightness, value: Double(i % 16) / 16) }),
+            ("hudsame", 0.12, { i in m.showHUD(.volume, value: Double(i % 16) / 16) }),
+            ("hudgap", 1.3, { i in m.showHUD(.volume, value: Double(i % 16) / 16) }),
+            ("toast", 0.3, { i in m.showToast(symbol: "checkmark.circle.fill", tint: .green, title: "Test \(i)", subtitle: "Stress", duration: 0.25) }),
+            ("commandbar", 0.35, { i in
+                if i % 2 == 0 { app.commandBar.show(); app.commandBar.engine.query = queries[(i / 2) % queries.count] }
+                else { app.commandBar.hide() }
+            }),
+            ("cbshow", 0.35, { i in i % 2 == 0 ? app.commandBar.show() : app.commandBar.hide() }),
+            ("cbquery", 0.2, { i in
+                if !app.commandBar.isVisible { app.commandBar.show() }
+                app.commandBar.engine.query = queries[i % queries.count]
+            }),
+        ]
+        // --phases a,b picks some phases (default: all), in the order given.
+        let wanted = value("--phases")?.split(separator: ",").map(String.init)
+        let chosen = wanted.map { w in w.compactMap { n in phases.first { $0.0 == n } } } ?? phases
+        var t = 1.5
+        DispatchQueue.main.asyncAfter(deadline: .now() + t) { log(String(format: "start %.1f MB", footprintMB())) }
+        for (name, step, action) in chosen {
+            for i in 0..<rounds {
+                DispatchQueue.main.asyncAfter(deadline: .now() + t) { action(i) }
+                t += step
+            }
+            t += 2
+            DispatchQueue.main.asyncAfter(deadline: .now() + t) { log(String(format: "after %@ x%d: %.1f MB", name, rounds, footprintMB())) }
+            t += 0.5
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + t + 1) { log("done"); NSApp.terminate(nil) }
     }
 
     /// Opens the island and clicks through its tabs, saving island frames every 30 ms to DIR, to check page transitions.

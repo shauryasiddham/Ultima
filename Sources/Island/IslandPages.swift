@@ -123,8 +123,8 @@ struct HUDRow: View {
     private func percent(size: CGFloat) -> some View {
         Text(hud.muted ? "Off" : "\(Int((hud.value * 100).rounded()))%")
             .font(.system(size: size, weight: .semibold, design: size > 20 ? .rounded : .default).monospacedDigit())
-            .contentTransition(.numericText(value: hud.value))
-            .animation(Motion.content, value: hud.value)
+            // No .numericText content transition here: SwiftUI kept ~0.7 MB per change for it and never gave it back,
+            // so a few days of volume keys grew Ultima past 300 MB (measured with --stress … --phases hudsame).
     }
 
     @ViewBuilder private var icon: some View {
@@ -386,8 +386,7 @@ struct IslandSlider: View {
                     if available {
                         Spacer()
                         Text("\(Int((v * 100).rounded()))%")
-                            .font(.system(size: 11, weight: .semibold).monospacedDigit())
-                            .contentTransition(.numericText(value: v))
+                            .font(.system(size: 11, weight: .semibold).monospacedDigit())   // no .numericText: it leaks
                             .opacity(0.85)
                             .padding(.trailing, 12)
                     } else {

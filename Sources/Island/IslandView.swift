@@ -3,6 +3,7 @@ import SwiftUI
 import UltimaCore
 import DesignSystem
 import AI
+import SystemKit
 
 /// Grows out of the notch: soft concave shoulders at the top, smooth rounded corners at the bottom.
 public struct IslandShape: Shape {
@@ -77,6 +78,7 @@ struct IslandView: View {
         static let tabGap: CGFloat = 8
         static let controlsWidget: CGFloat = 86
         static let assistantWidget: CGFloat = 56
+        static let batteryWidget: CGFloat = 92
     }
 
     /// Height of one home widget.
@@ -87,6 +89,7 @@ struct IslandView: View {
         case .controls: return Layout.controlsWidget
         case .calendar: return Layout.row
         case .assistant: return Layout.assistantWidget
+        case .battery: return Layout.batteryWidget
         }
     }
 
@@ -366,7 +369,85 @@ struct IslandView: View {
             if let e = model.nextEvent { eventRow(e) }
         case .assistant:
             assistantWidget
+        case .battery:
+            batteryWidget
         }
+    }
+
+    // MARK: Battery
+
+    private var batteryWidget: some View {
+        HStack(spacing: 14) {
+            if let b = model.battery {
+                BatteryRing(percent: b.percent, charging: b.charging, onAC: b.onAC)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(Self.batteryHeadline(b, model.batteryDetails))
+                        .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                        .lineLimit(1)
+                    Text(Self.batteryHealthLine(model.batteryDetails))
+                        .font(.system(size: 11).monospacedDigit())
+                        .foregroundStyle(model.batteryDetails?.condition == nil ? .white.opacity(0.6) : .orange)
+                        .lineLimit(1)
+                }
+                .layoutPriority(1)
+                Spacer(minLength: 8)
+                energyList
+            } else {
+                Image(systemName: "powerplug.fill").font(.system(size: 18, weight: .semibold)).foregroundStyle(.green)
+                Text("This Mac runs on mains power (no battery)").font(.system(size: 12, weight: .semibold))
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .islandCard()
+        .onAppear { model.refreshBatteryDetails() }
+    }
+
+    private var energyList: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("USING THE MOST ENERGY")
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.45))
+            if let apps = model.batteryDetails?.topApps {
+                if apps.isEmpty {
+                    Text("Nothing is using much").font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
+                }
+                ForEach(apps) { app in
+                    HStack(spacing: 6) {
+                        if let path = app.iconPath {
+                            Image(nsImage: IconCache.shared.icon(forPath: path)).resizable().frame(width: 15, height: 15)
+                        } else {
+                            Image(systemName: "app.fill").font(.system(size: 11)).frame(width: 15, height: 15)
+                        }
+                        Text(app.name).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                    }
+                    .transition(.opacity)
+                }
+            } else {
+                Text("Checking…").font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
+            }
+        }
+        .frame(width: 168, alignment: .leading)
+        .animation(Motion.content, value: model.batteryDetails?.topApps)
+    }
+
+    static func batteryHeadline(_ b: IslandModel.BatteryStatus, _ d: IslandModel.BatteryDetails?) -> String {
+        if b.charging {
+            return d?.minutesToFull.map { "Charging · full in \(BatteryMath.duration(minutes: $0))" } ?? "Charging · \(b.percent)%"
+        }
+        if b.onAC { return b.percent >= 99 ? "Fully charged" : "Plugged in · not charging" }
+        return d?.minutesToEmpty.map { "\(BatteryMath.duration(minutes: $0)) left" } ?? "Working out time left…"
+    }
+
+    static func batteryHealthLine(_ d: IslandModel.BatteryDetails?) -> String {
+        guard let d else { return " " }
+        var parts: [String] = []
+        if let h = d.healthPercent { parts.append("Health \(h)%") }
+        if let c = d.cycles { parts.append("\(c) cycles") }
+        if d.condition != nil { parts.append("Service recommended") }
+        return parts.isEmpty ? " " : parts.joined(separator: " · ")
     }
 
     private var controlsWidget: some View {
@@ -678,6 +759,33 @@ extension View {
                 .fill(Color.white.opacity(0.07))
                 .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
         )
+    }
+}
+
+/// The battery widget's ring: green, then orange under 20%, red under 10%; a bolt while charging.
+struct BatteryRing: View {
+    let percent: Int
+    let charging: Bool
+    let onAC: Bool
+
+    private var tint: Color { charging || onAC || percent > 20 ? .green : (percent > 10 ? .orange : .red) }
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(Color.white.opacity(0.12), lineWidth: 4.5)
+            Circle().trim(from: 0, to: max(0.02, Double(percent) / 100))
+                .stroke(tint, style: StrokeStyle(lineWidth: 4.5, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .shadow(color: tint.opacity(0.5), radius: 3)
+            VStack(spacing: -1) {
+                if charging {
+                    Image(systemName: "bolt.fill").font(.system(size: 9, weight: .bold)).foregroundStyle(tint)
+                }
+                Text("\(percent)%").font(.system(size: 12, weight: .bold, design: .rounded).monospacedDigit())
+            }
+        }
+        .frame(width: 50, height: 50)
+        .animation(Motion.content, value: percent)
     }
 }
 

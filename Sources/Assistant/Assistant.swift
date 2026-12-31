@@ -99,6 +99,7 @@ public final class Assistant: ObservableObject {
 
     public func startListening() {
         guard enabled, allowPrompts, !listening else { return }
+        Shortcuts.warm()
         speaker.stop()
         brain.cancel()
         hideWork?.cancel()
@@ -161,7 +162,10 @@ public final class Assistant: ObservableObject {
     // MARK: Understanding and doing
 
     /// Typed requests (command bar Tab) come in here too.
-    public func ask(_ text: String) { handle(text, spoken: false) }
+    public func ask(_ text: String) {
+        Shortcuts.warm()
+        handle(text, spoken: false)
+    }
 
     private func handle(_ raw: String, spoken: Bool) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
