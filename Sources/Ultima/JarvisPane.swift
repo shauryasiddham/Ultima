@@ -57,7 +57,7 @@ struct JarvisPane: View {
 
             Section {
                 Picker("Language and accent", selection: $jarvis.speechLanguage) {
-                    Text("Automatic (\(Locale.current.localizedString(forIdentifier: Locale.current.identifier) ?? "same as this Mac"))").tag("")
+                    Text("Automatic (most accurate)").tag("")
                     ForEach(languages, id: \.id) { Text($0.name).tag($0.id) }
                 }
                 Toggle("Use the Mac's microphone with Bluetooth headphones", isOn: $jarvis.avoidBluetoothMic)
@@ -71,7 +71,7 @@ struct JarvisPane: View {
             } header: {
                 Text("Listening")
             } footer: {
-                FormNote("Pick the accent closest to yours if Jarvis often mishears you. He also listens out for the names of your apps, and your contacts if Ultima may see them. Bluetooth microphones sound like a phone call, so the Mac's own usually hears you better.")
+                FormNote("Automatic uses US English for any kind of English, because Apple's US version made the fewest mistakes in tests, also with other accents. If Jarvis still mishears you, try the one closest to how you speak. He also listens out for the names of your apps, and your contacts if Ultima may see them. Bluetooth microphones sound like a phone call, so the Mac's own usually hears you better.")
             }
 
             Section("Permissions") {

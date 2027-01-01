@@ -309,10 +309,10 @@ enum Apps {
     }
 
     /// Every app in the usual folders, by name.
-    static func installedNames() -> [String] {
+    static func installedNames(appleToo: Bool = true) -> [String] {
         let fm = FileManager.default
-        return ["/Applications", "/System/Applications", "/System/Applications/Utilities",
-                fm.homeDirectoryForCurrentUser.appendingPathComponent("Applications").path].flatMap { dir in
+        return (["/Applications", fm.homeDirectoryForCurrentUser.appendingPathComponent("Applications").path]
+                + (appleToo ? ["/System/Applications", "/System/Applications/Utilities"] : [])).flatMap { dir in
             ((try? fm.contentsOfDirectory(atPath: dir)) ?? []).filter { $0.hasSuffix(".app") }.map { String($0.dropLast(4)) }.sorted()
         }
     }

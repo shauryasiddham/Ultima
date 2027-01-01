@@ -98,10 +98,12 @@ public final class Assistant: ObservableObject {
 
     /// Gets the dictation engine and the names it should expect ready, so talking starts at once.
     public func prepareDictation(_ done: @escaping () -> Void = {}) {
-        let locale = speechLanguage.isEmpty ? Locale.current : Locale(identifier: speechLanguage)
+        var locale = speechLanguage.isEmpty ? Locale.current : Locale(identifier: speechLanguage)
         listener.locale = locale
         Vocabulary.refresh()
         guard #available(macOS 26.0, *) else { dictationStatus = .classic; done(); return }
+        if speechLanguage.isEmpty { locale = ModernDictation.best(for: locale) }
+        listener.locale = locale
         dictationStatus = .preparing
         ModernDictation.prepare(locale) { [weak self] ok in self?.dictationStatus = ok ? .modern : .classic; done() }
     }
@@ -202,14 +204,13 @@ public final class Assistant: ObservableObject {
         prepareDictation { [weak self] in
             guard let self else { return }
             let files = ((try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []).filter { $0.hasSuffix(".caf") }.sorted()
-            log("engine: \(self.dictationStatus), language \(self.listener.locale.identifier), \(Vocabulary.words.count) names")
             var jobs = files.flatMap { f in [(f, false), (f, true)] }
             func next() {
                 guard !jobs.isEmpty else { done(); return }
                 let (name, new) = jobs.removeFirst()
                 if !new && SFSpeechRecognizer.authorizationStatus() != .authorized { log("old skipped (no permission)"); next(); return }
                 guard let file = try? AVAudioFile(forReading: URL(fileURLWithPath: dir + "/" + name)),
-                      let d = new ? SpeechListener.makeDictation(self.listener.locale) : ClassicDictation(self.listener.locale, words: []) else { log("\(name): failed"); next(); return }
+                      let d = new ? SpeechListener.makeDictation(self.listener.locale) : ClassicDictation(.current, words: []) else { log("\(name): failed"); next(); return }
                 var text = ""
                 d.onText = { text = $0 }
                 DispatchQueue.global().async {
@@ -233,7 +234,10 @@ public final class Assistant: ObservableObject {
                 }
             }
             // The names load in the background.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: next)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                log("engine: \(self.dictationStatus), language \(self.listener.locale.identifier), \(Vocabulary.words.count) names")
+                next()
+            }
         }
     }
 
