@@ -124,7 +124,11 @@ enum DevHooks {
         }
         if let q = value("--assistant") {
             app.jarvis.logSteps { FileHandle.standardError.write(("jarvis: " + $0 + "\n").data(using: .utf8)!) }
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { app.jarvis.ask(q, spoken: args.contains("--spoken")) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                let spoken = args.contains("--spoken")
+                if spoken { app.jarvis.prepareDictation() }   // loads the app names, as holding the talk key does
+                DispatchQueue.main.asyncAfter(deadline: .now() + (spoken ? 1 : 0)) { app.jarvis.ask(q, spoken: spoken) }
+            }
             delay += Double(value("--wait").flatMap(Double.init) ?? 8)
         }
         if let file = value("--screen-test") {

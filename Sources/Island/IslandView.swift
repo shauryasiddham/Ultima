@@ -483,6 +483,7 @@ struct IslandView: View {
                     .contentShape(Capsule())
             }
             .buttonStyle(IslandPressStyle())
+            .focusEffectDisabled()
             .help("Type to Jarvis")
             Button { model.actions.toggleAssistant() } label: {
                 Image(systemName: "mic.fill").font(.system(size: 14, weight: .semibold))

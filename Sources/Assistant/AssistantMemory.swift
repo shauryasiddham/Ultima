@@ -12,6 +12,8 @@ public final class AssistantMemory: ObservableObject {
     @Published public private(set) var facts: [String] = []
     private(set) var turns: [Turn] = []
     private let url: URL
+    /// False for test launches, so their made-up requests never end up in your real memory.
+    var keeps = true
 
     public init() {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Ultima", isDirectory: true)
@@ -53,6 +55,7 @@ public final class AssistantMemory: ObservableObject {
     }
 
     private func save() {
+        guard keeps else { return }
         struct Saved: Codable { var facts: [String]; var turns: [Turn] }
         if let d = try? JSONEncoder().encode(Saved(facts: facts, turns: turns)) {
             try? d.write(to: url, options: [.atomic, .completeFileProtection])

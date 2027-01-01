@@ -44,7 +44,7 @@ public final class Assistant: ObservableObject {
     private var job = 0
     private var listening = false
     /// False for test launches: no microphone or speech prompts.
-    public var allowPrompts = true { didSet { executor.allowPrompts = allowPrompts } }
+    public var allowPrompts = true { didSet { executor.allowPrompts = allowPrompts; memory.keeps = allowPrompts } }
 
     public init(model: IslandModel, controls: SystemControls) {
         self.model = model
@@ -513,6 +513,7 @@ public final class Assistant: ObservableObject {
     private func showAnswer(heard: String, say: String, done: [String], speak: Bool, hideAfter: TimeInterval? = nil) {
         let reply = say.isEmpty ? (done.isEmpty ? "Done." : done.joined(separator: " · ")) : say
         model.setAssistant(.init(phase: .answer, transcript: heard, reply: say.isEmpty && !done.isEmpty ? "Done." : reply, done: done))
+        agent.log("answer: \(reply) \(done)")
         if speak && speakReplies && !say.isEmpty { speaker.say(Self.spoken(say)) }
         if !heard.isEmpty { memory.record(you: heard, jarvis: reply) }
         let words = Double(reply.split(separator: " ").count)
