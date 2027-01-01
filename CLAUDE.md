@@ -75,6 +75,16 @@ only ever ask them to copy-paste a command or click something specific.
       (`jarvisLogo` = reactor|bars|hexagon). Verified on the Mac: Calculator and Safari tasks through Claude, folder create + rename,
       delete question (no answer = no; file kept), text question shown. NOT verified: really sending a text, writing an email,
       Esc / talk key stopping a task, the Sign In button, window pictures (Screen Recording), speech.
+- [x] 1.9.0 (published) Better dictation (Assistant/Dictation.swift): SpeechAnalyzer on macOS 26+ with two modules at once,
+      DictationTranscriber (takes names via AnalysisContext, drops words it's unsure of) and SpeechTranscriber (keeps them);
+      `DictationText.choose` merges, and Claude gets both readings plus the installed app names. Always en_US for English:
+      the user's Mac is en_SG, whose model is much worse (24 noisy recordings: 7% vs 2% of words wrong). Mic opens at ~0.1 s
+      into the hold, keeps listening 0.35 s after release; Mac mic instead of a Bluetooth one. Text box for Jarvis: double-tap
+      the talk key, click the Jarvis widget, or "Type to Jarvis" (phase `.typing`; IslandPanel can be key only then, and gets
+      rid of the keyboard with orderOut + orderFront). Verified: recordings through the app (`--dictation-test DIR` of .caf), text
+      box focus/hand-back/answer (`--type-test TEXT`), mic start. NOT verified: the user's real voice, the double tap, Esc and
+      paste in the box, Bluetooth mic switch. Don't test through the speakers and mic: it records people in the room.
+      Test launches don't write Jarvis's memory.
 - [x] 1.4.2 (published) Island panel level = statusBar + 2: macOS 26's MenuBarAgent is also at layer 25 and ordered in
       front, so in full-screen apps the sliding menu bar hid the island (found with `--fullscreen-test`, which toggles a
       test window in/out of full screen and logs `IslandController.debugState()`: windows above the island, occlusion).
@@ -93,7 +103,7 @@ The cloud session is Linux and cannot build macOS apps. Builds run on the user's
 - Dev launch flags (Sources/Ultima/DevHooks.swift): `--show-command-bar --query "x" --move N --show-settings
   --show-onboarding --onboarding-step N --settings-pane "Command Bar" --island-demo --expand-island --ask "q" --wait N
   --fan-test --screen-test FILE|read --autoquit-test BUNDLE_ID --island-page home|controls|apps|camera --hud volume|brightness|keyboard|mic
-  --device-demo --cleaning-demo --fullscreen-test --hud-fullscreen-test DIR|none --assistant "request" --assistant-demo listening|thinking|answer|confirm --enter --page-test DIR --mic-test --snapshot DIR`.
+  --device-demo --cleaning-demo --fullscreen-test --hud-fullscreen-test DIR|none --assistant "request" --spoken --dictation-test DIR --type-test TEXT --assistant-demo typing|listening|thinking|answer|confirm --enter --page-test DIR --mic-test --snapshot DIR`.
   `--assistant` really runs the request (use harmless ones). `--cleaning-demo` only draws the banner; it never blocks the keyboard. Any dev flag skips onboarding and the Downloads watcher (no prompts). Snapshots render Ultima's own windows to PNG (no Screen Recording needed;
   vibrancy doesn't render in them). The remote session cannot run `screencapture`.
 
@@ -169,8 +179,8 @@ No .xcodeproj: Package.swift is the project. Don't add SwiftPM *resources* to ta
   The open island's hover area includes the tab bar under it. `IslandController.open()` pins it open (command bar).
 - `AutoQuit/QuitOnClose`: AXObserver per regular app (window created → watch its destroyed event); 0.9 s after the
   last window closes, double-checks CG + AX window counts and audio, then `terminate()`. Exceptions in UserDefaults.
-- `Assistant` (Jarvis): TalkKey (flagsChanged monitors; hold ≥0.22 s, any other key cancels), SpeechListener
-  (SFSpeechRecognizer, on-device when supported, AVAudioEngine level), Speaker (AVSpeechSynthesizer), AssistantMemory
+- `Assistant` (Jarvis): TalkKey (flagsChanged monitors; hold ≥0.22 s, double tap types, any other key cancels), SpeechListener
+  (microphone, AVAudioEngine level) feeding a `Dictation` (modern or classic SFSpeechRecognizer), Speaker (AVSpeechSynthesizer), AssistantMemory
   (assistant-memory.json: facts + turns, last 15 min sent as context), Brain (`claude -p --model haiku|sonnet
   --json-schema … --tools "" --strict-mcp-config --setting-sources "" --no-session-persistence` in the AI Workspace
   folder, ~4 s; Apple FoundationModels fallback for answers), Executor (runs only `ActionCatalog` actions; never
