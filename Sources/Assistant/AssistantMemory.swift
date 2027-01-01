@@ -9,6 +9,15 @@ public final class AssistantMemory: ObservableObject {
         public var date: Date
     }
 
+    /// A how-to Jarvis keeps ("how I post my homework").
+    public struct Skill: Codable, Equatable, Identifiable {
+        public var name: String
+        public var how: String
+        public var id: String { name }
+    }
+    private struct Saved: Codable { var facts: [String]; var turns: [Turn]; var skills: [Skill]? }
+
+    @Published public private(set) var skills: [Skill] = []
     @Published public private(set) var facts: [String] = []
     private(set) var turns: [Turn] = []
     private let url: URL
@@ -19,10 +28,10 @@ public final class AssistantMemory: ObservableObject {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Ultima", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         url = dir.appendingPathComponent("assistant-memory.json")
-        struct Saved: Codable { var facts: [String]; var turns: [Turn] }
         if let d = try? Data(contentsOf: url), let s = try? JSONDecoder().decode(Saved.self, from: d) {
             facts = s.facts
             turns = s.turns
+            skills = s.skills ?? []
         }
     }
 
@@ -48,7 +57,20 @@ public final class AssistantMemory: ObservableObject {
         save()
     }
 
+    /// Learning something again replaces the old way.
+    public func learn(_ name: String, _ how: String) {
+        skills.removeAll { $0.name.caseInsensitiveCompare(name) == .orderedSame }
+        skills = (skills + [Skill(name: name, how: String(how.prefix(2000)))]).suffix(30)
+        save()
+    }
+
+    public func unlearn(_ name: String) {
+        skills.removeAll { $0.name == name }
+        save()
+    }
+
     public func clear() {
+        skills = []
         facts = []
         turns = []
         save()
@@ -56,8 +78,7 @@ public final class AssistantMemory: ObservableObject {
 
     private func save() {
         guard keeps else { return }
-        struct Saved: Codable { var facts: [String]; var turns: [Turn] }
-        if let d = try? JSONEncoder().encode(Saved(facts: facts, turns: turns)) {
+        if let d = try? JSONEncoder().encode(Saved(facts: facts, turns: turns, skills: skills)) {
             try? d.write(to: url, options: [.atomic, .completeFileProtection])
         }
     }

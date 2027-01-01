@@ -1,0 +1,362 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<!-- Jarvis's cards: draws a card (JSON from Claude) as diagrams, charts, quizzes… Nothing here can reach the
+     internet, and nothing inside a card can run code: only the one script below, unlocked by a fresh nonce. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-__NONCE__'; img-src data:">
+<style>
+:root{color-scheme:dark;--bg:#191919;--panel:#232323;--line:#303030;--axis:#474747;--ink:#efefef;--ink2:#a6a6a6;--a:#338ced;--b:#9887ef;
+--s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--s5:#e24d8b;--s6:#0aac23;--s7:#9887ef;--s8:#eb6263;--good:#0aac23;--bad:#dc3c3d}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 -apple-system,"SF Pro Text",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+#card{padding:6px 20px 22px}
+.sub{color:var(--ink2);margin:0 0 14px}
+section{margin:0 0 20px;animation:in .45s cubic-bezier(.2,.8,.2,1) both}
+section:last-of-type{margin-bottom:0}
+@keyframes in{from{opacity:0;transform:translateY(10px)}}
+@media (prefers-reduced-motion:reduce){section{animation:none}}
+h3{font-size:13px;font-weight:600;margin:0 0 8px}
+p{margin:0 0 8px}p:last-child{margin:0}
+ul,ol{margin:0 0 8px;padding-left:20px}li{margin:3px 0}
+code{font:12.5px ui-monospace,Menlo,monospace;background:var(--panel);padding:1px 5px;border-radius:5px}
+svg{display:block;max-width:100%;overflow:visible}
+svg text{font-family:inherit}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px}
+.stat{background:var(--panel);border-radius:12px;padding:12px 14px}
+.stat b{display:block;font-size:23px;font-weight:650;line-height:1.25}.stat i{font-style:normal;color:var(--ink2);font-size:12.5px;display:block}
+.tablewrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th{text-align:left;color:var(--ink2);font-weight:500;padding:6px 12px 6px 0;border-bottom:1px solid var(--axis);vertical-align:bottom}
+td{padding:7px 12px 7px 0;border-bottom:1px solid var(--line);vertical-align:top}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.time{position:relative;padding-left:22px}
+.time:before{content:"";position:absolute;left:5px;top:7px;bottom:7px;width:2px;background:var(--line)}
+.ev{position:relative;padding-bottom:14px}.ev:last-child{padding-bottom:0}
+.ev:before{content:"";position:absolute;left:-22px;top:5px;width:12px;height:12px;border-radius:50%;background:var(--a);border:2px solid var(--bg)}
+.ev small{color:var(--ink2);font-size:12.5px;display:block}.ev b{font-weight:600}.ev div{color:var(--ink2)}
+.steps{list-style:none;padding:0;counter-reset:n}.steps li{counter-increment:n;position:relative;padding:0 0 10px 34px;margin:0}
+.steps li:before{content:counter(n);position:absolute;left:0;top:-1px;width:23px;height:23px;border-radius:50%;background:var(--panel);font-size:12px;font-weight:600;text-align:center;line-height:23px}
+.q{background:var(--panel);border-radius:14px;padding:14px 16px;margin-bottom:10px}.q>b{display:block;font-weight:600;margin-bottom:10px}
+button{font:inherit;color:inherit;background:#2f2f2f;border:1px solid transparent;border-radius:9px;padding:8px 12px;cursor:default}
+button:hover{background:#3a3a3a}button:focus-visible{outline:2px solid var(--a)}
+.q button{display:block;width:100%;text-align:left;margin:6px 0}
+.q button.right{border-color:var(--good);background:#16301a}.q button.wrong{border-color:var(--bad);background:#391c1c}
+.q button:disabled{opacity:1}.why{color:var(--ink2);margin-top:8px}
+.score{display:flex;align-items:center;gap:12px}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;color:var(--ink2);font-size:12.5px;margin-bottom:8px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
+.tip{position:fixed;pointer-events:none;background:#0b0b0b;border:1px solid var(--axis);border-radius:8px;padding:6px 10px;font-size:12.5px;z-index:9;opacity:0;transition:opacity .1s;max-width:240px}
+.tip b{font-weight:600}
+details{margin-top:8px;color:var(--ink2);font-size:12.5px}summary{cursor:default}
+.cap{color:var(--ink2);font-size:12.5px;margin-top:8px}
+.maths{background:var(--panel);border-radius:12px;padding:14px 16px}.maths>div{margin:0 0 10px}.maths>div:last-child{margin:0}
+.maths math{font-size:19px}.maths small{display:block;color:var(--ink2);font-size:12.5px}
+.stage{position:relative;height:320px;border-radius:14px;background:radial-gradient(circle at 50% 40%,#262626,#151515);overflow:hidden}
+.stage canvas{width:100%;height:100%;display:block;cursor:grab}
+.diff{font:12.5px/1.55 ui-monospace,Menlo,monospace;background:var(--panel);border-radius:12px;padding:10px 0;overflow-x:auto}
+.diff div{padding:0 14px;white-space:pre-wrap;overflow-wrap:anywhere}.diff .d{background:#391c1c}.diff .a{background:#16301a}.diff .g{color:var(--ink2)}
+.src{margin-top:16px;padding-top:12px;border-top:1px solid var(--line);font-size:12.5px;color:var(--ink2)}
+.src a{color:var(--ink);text-decoration:none;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.src a:hover{text-decoration:underline}
+.acts{display:flex;gap:8px}.acts button:first-child{background:var(--a);color:#fff}
+.draw svg{width:100%;height:auto}
+.bad{color:var(--ink2)}
+</style></head>
+<body><div id="card"></div><div class="tip" id="tip"></div>
+<script nonce="__NONCE__">
+"use strict";
+const S=["--s1","--s2","--s3","--s4","--s5","--s6","--s7","--s8"].map(v=>`var(${v})`);
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const say=(k,v)=>{try{webkit.messageHandlers.card.postMessage({kind:k,value:v??""})}catch{}};
+const $=(t,c,h)=>{const e=document.createElement(t);if(c)e.className=c;if(h!=null)e.innerHTML=h;return e};
+// **bold**, `code`, lists and paragraphs; everything else is plain text.
+function md(t){
+  const inl=s=>esc(s).replace(/\*\*(.+?)\*\*/g,"<b>$1</b>").replace(/`([^`]+)`/g,"<code>$1</code>");
+  let out="",list="";
+  for(const l of String(t??"").split("\n")){
+    const u=l.match(/^\s*[-•*]\s+(.*)/),o=l.match(/^\s*\d+[.)]\s+(.*)/),h=l.match(/^#+\s+(.*)/),want=u?"ul":o?"ol":"";
+    if(list!==want){if(list)out+=`</${list}>`;if(want)out+=`<${want}>`;list=want}
+    if(u||o)out+=`<li>${inl((u||o)[1])}</li>`;else if(h)out+=`<h3>${inl(h[1])}</h3>`;else if(l.trim())out+=`<p>${inl(l)}</p>`;
+  }
+  return out+(list?`</${list}>`:"");
+}
+// Claude's own drawings: shapes only. Links out, scripts and embedded pages are dropped.
+function clean(html,root){
+  const d=new DOMParser().parseFromString(html,"text/html"),el=d.querySelector(root);if(!el)return null;
+  el.querySelectorAll("script,foreignObject,iframe,object,embed,link,meta,base,form").forEach(n=>n.remove());
+  for(const n of [el,...el.querySelectorAll("*")])for(const a of [...n.attributes]){
+    const k=a.name.toLowerCase();
+    if(k.startsWith("on")||(/href$/.test(k)&&!a.value.startsWith("#")))n.removeAttribute(a.name);
+  }
+  return document.importNode(el,true);
+}
+const mctx=document.createElement("canvas").getContext("2d");
+const width=(s,px=13,w=400)=>{mctx.font=`${w} ${px}px -apple-system,system-ui,sans-serif`;return mctx.measureText(s).width};
+function wrap(s,max,px=13,w=400){
+  const out=[];let line="";
+  for(let word of String(s??"").split(/\s+/)){
+    while(width(word,px,w)>max){let n=word.length-1;while(n>1&&width(word.slice(0,n)+"-",px,w)>max)n--;if(line){out.push(line);line=""}out.push(word.slice(0,n)+"-");word=word.slice(n)}
+    const t=line?line+" "+word:word;if(width(t,px,w)>max&&line){out.push(line);line=word}else line=t;
+  }
+  if(line)out.push(line);return out.length?out:[""];
+}
+const lines=(ls,x,y,a="middle",px=13,fill="var(--ink)",w=400)=>ls.map((l,i)=>`<text x="${x}" y="${y+i*(px+4)}" text-anchor="${a}" font-size="${px}" font-weight="${w}" fill="${fill}">${esc(l)}</text>`).join("");
+const num=v=>typeof v==="number"?v:(parseFloat(String(v??"").replace(/[^0-9.eE+-]/g,""))||0);
+function fmt(v,unit){
+  const a=Math.abs(v);let s=a>=1e9?(v/1e9).toFixed(a>=1e10?0:1).replace(/\.0$/,"")+"B":a>=1e6?(v/1e6).toFixed(a>=1e7?0:1).replace(/\.0$/,"")+"M":a>=1e4?(v/1e3).toFixed(a>=1e5?0:1).replace(/\.0$/,"")+"K":(+v.toFixed(a<10?2:1)).toLocaleString("en-US");
+  unit=unit??"";return /^[$£€¥₹]$/.test(unit)?(v<0?"-":"")+unit+s.replace("-",""):unit==="%"?s+"%":unit?s+" "+unit:s;
+}
+function ticks(lo,hi){
+  if(lo===hi)hi=lo+1;const raw=(hi-lo)/4,p=10**Math.floor(Math.log10(raw)),st=[1,2,2.5,5,10].map(m=>m*p).find(s=>s>=raw);
+  const out=[];for(let v=Math.floor(lo/st)*st;;v+=st){out.push(+v.toPrecision(12));if(v>=hi-1e-9*Math.abs(hi))break}return out;
+}
+function tips(el){
+  const tip=document.getElementById("tip");
+  el.addEventListener("mousemove",e=>{const t=e.target.closest("[data-tip]");if(!t){tip.style.opacity=0;return}
+    tip.innerHTML=t.dataset.tip;tip.style.opacity=1;const r=tip.getBoundingClientRect();
+    tip.style.left=Math.max(6,Math.min(innerWidth-r.width-6,e.clientX+12))+"px";tip.style.top=Math.max(6,e.clientY-r.height-12)+"px"});
+  el.addEventListener("mouseleave",()=>tip.style.opacity=0);
+}
+const attr=s=>esc(s);
+function legend(names){return names.length<2?"":`<div class="legend">${names.map((n,i)=>`<span><i style="background:${S[i]}"></i>${esc(n)}</span>`).join("")}</div>`}
+function dataTable(labels,series,unit){
+  return `<details><summary>Show the numbers</summary><div class="tablewrap"><table><tr><th></th>${series.map(s=>`<th class="n">${esc(s.name||"Value")}</th>`).join("")}</tr>${labels.map((l,i)=>`<tr><td>${esc(l)}</td>${series.map(s=>`<td class="n">${s.values[i]==null?"":esc(fmt(s.values[i],unit))}</td>`).join("")}</tr>`).join("")}</table></div></details>`;
+}
+function seriesOf(b){
+  let s=b.series||[{name:b.name||"",values:b.values||[]}];
+  return s.slice(0,8).map(x=>({name:x.name||"",values:(x.values||[]).map(v=>v==null||v===""?null:num(v))}));
+}
+
+const draw={
+  text(b,el){el.innerHTML=md(b.text)},
+  stats(b,el){el.innerHTML=`<div class="stats">${(b.items||[]).map(i=>`<div class="stat"><i>${esc(i.label)}</i><b>${esc(i.value)}</b>${i.note?`<i>${esc(i.note)}</i>`:""}</div>`).join("")}</div>`},
+  table(b,el){
+    const rows=b.rows||[],n=(b.columns||rows[0]||[]).length;
+    const isNum=[...Array(n).keys()].map(c=>c>0&&rows.length>0&&rows.every(r=>/^[-+$£€¥₹]?\s?[\d.,]+\s?[%KMBkmb]?$/.test(String(r[c]??"").trim())||!String(r[c]??"").trim()));
+    el.innerHTML=`<div class="tablewrap"><table>${b.columns?`<tr>${b.columns.map((c,i)=>`<th class="${isNum[i]?"n":""}">${esc(c)}</th>`).join("")}</tr>`:""}${rows.map(r=>`<tr>${r.map((c,i)=>`<td class="${isNum[i]?"n":""}">${md(c).replace(/^<p>|<\/p>$/g,"")}</td>`).join("")}</tr>`).join("")}</table></div>`;
+  },
+  timeline(b,el){el.innerHTML=`<div class="time">${(b.events||[]).map(e=>`<div class="ev"><small>${esc(e.when)}</small><b>${esc(e.title)}</b>${e.detail?`<div>${esc(e.detail)}</div>`:""}</div>`).join("")}</div>`},
+  steps(b,el){el.innerHTML=`<ol class="steps">${(b.items||[]).map(i=>`<li>${typeof i==="string"?md(i).replace(/^<p>|<\/p>$/g,""):`<b>${esc(i.title)}</b><br><span class="sub">${esc(i.detail)}</span>`}</li>`).join("")}</ol>`},
+  bars(b,el,W){
+    const ss=seriesOf(b),labels=(b.labels||[]).map(String),all=ss.flatMap(s=>s.values).filter(v=>v!=null);
+    if(!all.length)throw 0;
+    const lo=Math.min(0,...all),hi=Math.max(0,...all),one=ss.length===1;
+    let g="",H;
+    // Long names read better sideways; a few short ones stand up as columns.
+    const longest=Math.max(...labels.map(l=>width(l,12))),flat=labels.length>8||longest>(W-50)/labels.length-8;
+    const tip=(s,i)=>attr(`<b>${esc(labels[i])}</b><br>${s.name?esc(s.name)+": ":""}${esc(fmt(s.values[i],b.unit))}`);
+    if(flat){
+      const L=Math.min(W*.38,longest+12),R=one?Math.max(...all.map(v=>width(fmt(v,b.unit),12)))+14:12,bh=one?18:Math.max(6,Math.min(14,30/ss.length)),row=Math.max(28,bh*ss.length+2*(ss.length-1)+14);
+      const x=v=>L+(v-lo)/(hi-lo||1)*(W-L-R);H=labels.length*row+(one?0:20);
+      if(!one)for(const t of ticks(lo,hi))if(t<=hi*1.001)g+=`<line x1="${x(t)}" x2="${x(t)}" y1="0" y2="${H-20}" stroke="var(--line)"/><text x="${x(t)}" y="${H-4}" font-size="12" fill="var(--ink2)" text-anchor="middle">${esc(fmt(t,b.unit))}</text>`;
+      labels.forEach((l,i)=>{const top=i*row+(row-(bh*ss.length+2*(ss.length-1)))/2;
+        let t=l;while(width(t,12)>L-10&&t.length>2)t=t.slice(0,-2)+"…";
+        g+=`<text x="${L-10}" y="${i*row+row/2+4}" font-size="12" fill="var(--ink2)" text-anchor="end">${esc(t)}</text>`;
+        ss.forEach((s,k)=>{const v=s.values[i];if(v==null)return;const x0=x(0),x1=x(v),w=Math.abs(x1-x0),y=top+k*(bh+2),r=Math.min(4,w);
+          g+=`<path d="${v>=0?`M${x0} ${y}h${w-r}q${r} 0 ${r} ${r}v${bh-2*r}q0 ${r} ${-r} ${r}h${-(w-r)}z`:`M${x0} ${y}h${-(w-r)}q${-r} 0 ${-r} ${r}v${bh-2*r}q0 ${r} ${r} ${r}h${w-r}z`}" fill="${S[k]}"/>`;
+          g+=`<rect x="0" y="${y-2}" width="${W}" height="${bh+4}" fill="transparent" data-tip="${tip(s,i)}"/>`;
+          if(one)g+=`<text x="${Math.max(x0,x1)+6}" y="${y+bh/2+4}" font-size="12" fill="var(--ink)">${esc(fmt(v,b.unit))}</text>`})});
+      g+=`<line x1="${x(0)}" x2="${x(0)}" y1="0" y2="${H-(one?0:20)}" stroke="var(--axis)"/>`;
+    }else{
+      H=230;const tk=ticks(lo,hi),T=16,B=24,top=tk[tk.length-1],bot=tk[0],L=Math.max(...tk.map(t=>width(fmt(t,b.unit),12)))+12,y=v=>T+(top-v)/(top-bot)*(H-T-B),slot=(W-L)/labels.length,bw=Math.min(24,(slot-10)/ss.length-2);
+      for(const t of tk)g+=`<line x1="${L}" x2="${W}" y1="${y(t)}" y2="${y(t)}" stroke="var(${t===0?"--axis":"--line"})"/><text x="${L-8}" y="${y(t)+4}" font-size="12" fill="var(--ink2)" text-anchor="end">${esc(fmt(t,b.unit))}</text>`;
+      labels.forEach((l,i)=>{const c=L+slot*(i+.5),x0=c-(bw*ss.length+2*(ss.length-1))/2;
+        g+=`<text x="${c}" y="${H-6}" font-size="12" fill="var(--ink2)" text-anchor="middle">${esc(l)}</text>`;
+        ss.forEach((s,k)=>{const v=s.values[i];if(v==null)return;const x=x0+k*(bw+2),h=Math.abs(y(v)-y(0)),r=Math.min(4,h);
+          g+=`<path d="${v>=0?`M${x} ${y(0)}v${-(h-r)}q0 ${-r} ${r} ${-r}h${bw-2*r}q${r} 0 ${r} ${r}v${h-r}z`:`M${x} ${y(0)}v${h-r}q0 ${r} ${r} ${r}h${bw-2*r}q${r} 0 ${r} ${-r}v${-(h-r)}z`}" fill="${S[k]}"/>`;
+          if(one&&v===Math.max(...all))g+=`<text x="${c}" y="${y(v)-6}" font-size="12" fill="var(--ink)" text-anchor="middle">${esc(fmt(v,b.unit))}</text>`;
+          g+=`<rect x="${one?c-slot/2:x-1}" y="${T}" width="${one?slot:bw+2}" height="${H-T-B}" fill="transparent" data-tip="${tip(s,i)}"/>`})});
+    }
+    el.innerHTML=legend(one?[]:ss.map(s=>s.name))+`<svg width="${W}" height="${H}" role="img">${g}</svg>`+dataTable(labels,ss,b.unit);tips(el);
+  },
+  line(b,el,W){
+    const ss=seriesOf(b),labels=(b.labels||[]).map(String),all=ss.flatMap(s=>s.values).filter(v=>v!=null);
+    if(!all.length)throw 0;
+    let lo=Math.min(...all),hi=Math.max(...all);if(lo>0&&lo<hi*.5)lo=0;
+    const tk=ticks(lo,hi),top=tk[tk.length-1],bot=tk[0],H=240,T=16,B=26,L=Math.max(...tk.map(t=>width(fmt(t,b.unit),12)))+12,R=ss.length===1?Math.max(18,width(fmt(ss[0].values.at(-1)??0,b.unit),12)/2+4):18;
+    const x=i=>L+(labels.length<2?.5:i/(labels.length-1))*(W-L-R),y=v=>T+(top-v)/(top-bot)*(H-T-B);
+    let g="";
+    for(const t of tk)g+=`<line x1="${L}" x2="${W}" y1="${y(t)}" y2="${y(t)}" stroke="var(${t===0?"--axis":"--line"})"/><text x="${L-8}" y="${y(t)+4}" font-size="12" fill="var(--ink2)" text-anchor="end">${esc(fmt(t,b.unit))}</text>`;
+    const each=Math.max(1,Math.ceil(labels.length*(Math.max(...labels.map(l=>width(l,12)))+14)/(W-L)));
+    labels.forEach((l,i)=>{if(i%each===0)g+=`<text x="${x(i)}" y="${H-6}" font-size="12" fill="var(--ink2)" text-anchor="middle">${esc(l)}</text>`});
+    ss.forEach((s,k)=>{
+      const parts=[];let run=[];s.values.forEach((v,i)=>{if(v==null){if(run.length)parts.push(run);run=[]}else run.push([x(i),y(v)])});if(run.length)parts.push(run);
+      for(const p of parts){const d=p.map((q,i)=>(i?"L":"M")+q.join(" ")).join("");if(ss.length===1)g+=`<path d="${d}L${p.at(-1)[0]} ${y(bot)}L${p[0][0]} ${y(bot)}z" fill="${S[k]}" opacity=".1"/>`;g+=`<path d="${d}" fill="none" stroke="${S[k]}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`}
+      const e=parts.at(-1)?.at(-1);if(e){g+=`<circle cx="${e[0]}" cy="${e[1]}" r="4.5" fill="${S[k]}" stroke="var(--bg)" stroke-width="2"/>`;if(ss.length===1)g+=`<text x="${e[0]}" y="${e[1]-10}" font-size="12" fill="var(--ink)" text-anchor="middle">${esc(fmt(s.values.filter(v=>v!=null).at(-1),b.unit))}</text>`}
+    });
+    const bw=(W-L-R)/Math.max(1,labels.length-1);
+    labels.forEach((l,i)=>{const t=`<b>${esc(l)}</b>`+ss.map(s=>s.values[i]==null?"":`<br>${s.name?esc(s.name)+": ":""}${esc(fmt(s.values[i],b.unit))}`).join("");
+      g+=`<g class="hit"><line x1="${x(i)}" x2="${x(i)}" y1="${T}" y2="${H-B}" stroke="var(--axis)" visibility="hidden"/><rect x="${x(i)-bw/2}" y="${T}" width="${bw}" height="${H-T-B}" fill="transparent" data-tip="${attr(t)}"/></g>`});
+    el.innerHTML=legend(ss.map(s=>s.name))+`<svg width="${W}" height="${H}" role="img">${g}</svg>`+dataTable(labels,ss,b.unit);tips(el);
+    el.querySelectorAll(".hit").forEach(h=>{const l=h.firstChild;h.onmouseenter=()=>l.setAttribute("visibility","visible");h.onmouseleave=()=>l.setAttribute("visibility","hidden")});
+  },
+  pie(b,el,W){
+    let it=(b.labels||[]).map((l,i)=>({l:String(l),v:Math.max(0,num((b.values||b.series?.[0]?.values||[])[i]))})).filter(i=>i.v>0);
+    if(!it.length)throw 0;
+    if(it.length>7){it.sort((p,q)=>q.v-p.v);it=[...it.slice(0,6),{l:"Other",v:it.slice(6).reduce((s,i)=>s+i.v,0)}]}
+    const sum=it.reduce((s,i)=>s+i.v,0),r=78,ri=50,c=90;let a=-Math.PI/2,g="";
+    it.forEach((i,k)=>{const d=i.v/sum*Math.PI*2,e=a+Math.min(d,Math.PI*2-1e-4),big=d>Math.PI?1:0,p=(q,w)=>`${c+w*Math.cos(q)} ${c+w*Math.sin(q)}`;
+      g+=`<path d="M${p(a,r)}A${r} ${r} 0 ${big} 1 ${p(e,r)}L${p(e,ri)}A${ri} ${ri} 0 ${big} 0 ${p(a,ri)}z" fill="${S[k]}" ${it.length>1?'stroke="var(--bg)" stroke-width="2"':""} data-tip="${attr(`<b>${esc(i.l)}</b><br>${esc(fmt(i.v,b.unit))} · ${Math.round(i.v/sum*100)}%`)}"/>`;a+=d});
+    if(b.middle)g+=lines(wrap(b.middle,80,15,600).slice(0,2),c,c+5,"middle",15,"var(--ink)",600);
+    el.innerHTML=`<div style="display:flex;flex-wrap:wrap;gap:20px;align-items:center"><svg width="180" height="180" role="img">${g}</svg><table style="flex:1;min-width:180px">${it.map((i,k)=>`<tr><td><span class="legend" style="margin:0;color:var(--ink);font-size:13px;flex-wrap:nowrap"><span><i style="background:${S[k]}"></i>${esc(i.l)}</span></span></td><td class="n">${esc(fmt(i.v,b.unit))}</td><td class="n" style="color:var(--ink2);padding-right:0">${Math.round(i.v/sum*100)}%</td></tr>`).join("")}</table></div>`;tips(el);
+  },
+  flow(b,el,W){el.innerHTML=flow(b,W)},
+  mindmap(b,el,W){
+    const br=(b.branches||[]).slice(0,10),col=W>620;
+    // Branches stack on the right of the middle idea; on a wide card they fan out to both sides.
+    const mid=wrap(b.root,Math.min(120,W*.24),14,600),mw=Math.max(...mid.map(l=>width(l,14,600)))+28,mh=mid.length*18+22;
+    const side=(list,dir,x0,room)=>{const bw=Math.min(150,room*.42),iw=room-bw-44;let y=0;const out=[];
+      for(const [n,t] of list){const lab=wrap(t.label,bw-24,13,600),items=(t.items||[]).slice(0,8).map(s=>wrap(s,iw,12.5)),h=Math.max(lab.length*17+14,items.reduce((s,l)=>s+l.length*16.5+6,0));out.push({n,lab,items,y,h,bw,iw,dir});y+=h+18}
+      return {out,h:y-18}};
+    const L=[],R=[];br.forEach((t,i)=>(col&&i%2?L:R).push([i,t]));
+    const r=side(R,1,0,col?(W-mw)/2-30:W-mw-30),l=side(L,-1,0,(W-mw)/2-30),H=Math.max(r.h,l.h,mh)+8,cx=col?W/2:mw/2;let g="";
+    for(const sd of [r,l])for(const t of sd.out){const y=t.y+(H-sd.h)/2+t.h/2,x=cx+t.dir*(mw/2+30),c=S[t.n%8],lw=Math.max(...t.lab.map(s=>width(s,13,600)))+24,lh=t.lab.length*17+12,a=t.dir>0?"start":"end";
+      g+=`<path d="M${cx+t.dir*mw/2} ${H/2}C${cx+t.dir*(mw/2+18)} ${H/2} ${x-t.dir*18} ${y} ${x} ${y}" fill="none" stroke="${c}" stroke-width="2"/><rect x="${t.dir>0?x:x-lw}" y="${y-lh/2}" width="${lw}" height="${lh}" rx="9" fill="var(--panel)" stroke="${c}" stroke-width="1.5"/>`+lines(t.lab,x+t.dir*lw/2,y-lh/2+19,"middle",13,"var(--ink)",600);
+      let iy=y-t.items.reduce((s,q)=>s+q.length*16.5+6,0)/2;const ix=x+t.dir*(lw+26);
+      for(const it of t.items){const ih=it.length*16.5;g+=`<path d="M${x+t.dir*lw} ${y}C${x+t.dir*(lw+12)} ${y} ${ix-t.dir*16} ${iy+ih/2+3} ${ix-t.dir*5} ${iy+ih/2+3}" fill="none" stroke="${c}" opacity=".55"/>`+lines(it,ix,iy+ih/2+7-(it.length-1)*8.25,a,12.5,"var(--ink)");iy+=ih+6}}
+    g+=`<rect x="${cx-mw/2}" y="${H/2-mh/2}" width="${mw}" height="${mh}" rx="13" fill="var(--a)"/>`+lines(mid,cx,H/2-mh/2+25,"middle",14,"#fff",600);
+    el.innerHTML=`<svg width="${W}" height="${H}" role="img">${g}</svg>`;
+  },
+  quiz(b,el){
+    const qs=(b.questions||[]).filter(q=>(q.options||[]).length>1);let only=qs.map((_,i)=>i);
+    const start=()=>{el.innerHTML="";const res={};
+      only.forEach(n=>{const q=qs[n],box=$("div","q",`<b>${esc(q.q)}</b>`);
+        q.options.forEach((o,i)=>{const bt=$("button","",esc(o));bt.onclick=()=>{const ok=i===num(q.answer);res[n]=ok;
+          box.querySelectorAll("button").forEach((x,j)=>{x.disabled=true;if(j===num(q.answer)){x.classList.add("right");x.append(" ✓")}else if(j===i){x.classList.add("wrong");x.append(" ✗")}});
+          if(q.why)box.append($("div","why",esc(q.why)));
+          if(Object.keys(res).length===only.length){const good=Object.values(res).filter(Boolean).length,s=$("div","score",`<b>${good} of ${only.length} right${good===only.length?". Perfect.":""}</b>`),again=$("button","",good===only.length?"Start again":"Retry the ones I missed");
+            again.onclick=()=>{only=good===only.length?qs.map((_,i)=>i):only.filter(k=>!res[k]);start()};s.append(again);el.append(s)}
+          size()};box.append(bt)});
+        el.append(box)});size()};
+    start();
+  },
+  maths(b,el){const w=$("div","maths");for(const l of b.lines||[]){const d=$("div"),m=typeof l==="string"?l:l.math;
+      const t=/^\s*<math/.test(m||"")?clean(m,"math"):null;if(t)d.append(t);else d.append($("div","",esc(m)));if(l.note)d.append($("small","",esc(l.note)));w.append(d)}el.append(w)},
+  drawing(b,el){const s=clean(b.svg||"","svg");if(!s)throw 0;
+    if(!s.getAttribute("viewBox")&&s.getAttribute("width"))s.setAttribute("viewBox",`0 0 ${parseFloat(s.getAttribute("width"))} ${parseFloat(s.getAttribute("height"))||300}`);
+    s.removeAttribute("width");s.removeAttribute("height");el.className="draw";el.append(s)},
+  model(b,el){model(b,el)},
+  changes(b,el){el.innerHTML=`<div class="diff">${diff(String(b.before??""),String(b.after??""))}</div>`},
+  buttons(b,el){const w=$("div","acts");for(const i of b.items||[]){const t=$("button","",esc(i.label));t.onclick=()=>say("button",i.id);w.append(t)}el.append(w)},
+};
+
+// Flowcharts: nodes in rows by how far they are from the start, ordered to avoid crossings; long arrows pass between boxes.
+function flow(b,W){
+  const nodes=(b.nodes||[]).slice(0,40).map(n=>({...n,id:String(n.id)})),by=Object.fromEntries(nodes.map(n=>[n.id,n]));
+  if(!nodes.length)throw 0;
+  const edges=(b.edges||[]).map(e=>({from:String(e.from),to:String(e.to),label:e.label||""})).filter(e=>by[e.from]&&by[e.to]&&e.from!==e.to);
+  // Arrows that loop back are turned round for the layout and drawn round the side.
+  const state={};const dfs=id=>{state[id]=1;for(const e of edges)if(e.from===id&&!e.back){if(state[e.to]===1)e.back=true;else if(!state[e.to])dfs(e.to)}state[id]=2};
+  nodes.forEach(n=>{if(!state[n.id]&&!edges.some(e=>e.to===n.id))dfs(n.id)});nodes.forEach(n=>{if(!state[n.id])dfs(n.id)});
+  const fwd=edges.filter(e=>!e.back);nodes.forEach(n=>n.r=0);
+  for(let k=0;k<nodes.length;k++)for(const e of fwd)if(by[e.to].r<by[e.from].r+1)by[e.to].r=by[e.from].r+1;
+  const rows=[];nodes.forEach(n=>(rows[n.r]??=[]).push(n));
+  for(const e of fwd){e.path=[by[e.from]];for(let r=by[e.from].r+1;r<by[e.to].r;r++){const d={dummy:true,r,w:14,h:0};rows[r].push(d);e.path.push(d)}e.path.push(by[e.to])}
+  const links=fwd.flatMap(e=>e.path.slice(1).map((n,i)=>[e.path[i],n]));
+  rows.forEach(r=>r.forEach((n,i)=>n.o=i));
+  for(let k=0;k<8;k++){const down=k%2===0;(down?rows:[...rows].reverse()).forEach(r=>{for(const n of r){const near=links.filter(l=>l[down?1:0]===n).map(l=>l[down?0:1].o);n.m=near.length?near.reduce((s,v)=>s+v,0)/near.length:n.o}r.sort((p,q)=>p.m-q.m||p.o-q.o);r.forEach((n,i)=>n.o=i)})}
+  const most=Math.max(...rows.map(r=>r.reduce((s,n)=>s+(n.dummy?.25:1),0))),gap=18,backW=Math.max(0,...edges.filter(e=>e.back).map(e=>e.label?width(e.label,12)+10:16)),side=backW?backW+14:0;
+  const max=Math.max(84,Math.min(210,(W-side*2-gap*(most-1))/most));
+  for(const n of nodes){const dia=n.kind==="decision";n.t=wrap(n.label,dia?max*.6:max-26,13,n.kind==="start"||n.kind==="end"?600:400);const th=n.t.length*17,tw=Math.max(...n.t.map(l=>width(l,13,n.kind?600:400)));n.h=th+(dia?44:20);n.w=dia?Math.max(96,Math.min(max*1.15,tw/(1-th/n.h)+6)):Math.min(max,Math.max(70,tw+26))}
+  const rw=r=>r.reduce((s,n)=>s+n.w,0)+gap*(r.length-1),full=Math.max(W,...rows.map(r=>rw(r)+side*2));
+  // Start centred, then pull each box towards its neighbours without letting boxes touch.
+  rows.forEach(r=>{let x=(full-rw(r))/2;for(const n of r){n.x=x+n.w/2;x+=n.w+gap}});
+  for(let k=0;k<30;k++)for(const r of k%2?rows:[...rows].reverse()){
+    for(const n of r){const near=links.flatMap(l=>l[0]===n?[l[1].x]:l[1]===n?[l[0].x]:[]);if(near.length)n.x+=(near.reduce((s,v)=>s+v,0)/near.length-n.x)*.5}
+    for(let i=1;i<r.length;i++){const d=r[i-1].x+r[i-1].w/2+gap-(r[i].x-r[i].w/2);if(d>0){r[i-1].x-=d/2;r[i].x+=d/2}}
+    let lim=side;for(const n of r){n.x=Math.max(n.x,lim+n.w/2);lim=n.x+n.w/2+gap}lim=full-side;for(const n of [...r].reverse()){n.x=Math.min(n.x,lim-n.w/2);lim=n.x-n.w/2-gap}
+  }
+  let y=4;rows.forEach((r,i)=>{const h=Math.max(...r.map(n=>n.h)),lab=edges.some(e=>!e.back&&e.label&&by[e.from].r===i);for(const n of r)n.y=y+h/2;y+=h+(lab?50:36)});
+  const H=y-rows.at(-1).reduce((s,n)=>s,36)+4;let g="",labs="";
+  const tag=(t,x,yy)=>{const w=width(t,12)+10;x=Math.max(w/2,Math.min(full-w/2,x));labs+=`<rect x="${x-w/2}" y="${yy-10}" width="${w}" height="19" rx="6" fill="var(--bg)"/><text x="${x}" y="${yy+4}" font-size="12" text-anchor="middle" fill="var(--ink2)">${esc(t)}</text>`};
+  for(const e of fwd){let d="";e.path.forEach((n,i)=>{if(!i)return;const p=e.path[i-1],y0=p.y+p.h/2,y1=n.y-n.h/2-(n.dummy?0:5),m=(y0+y1)/2;d+=(i===1?`M${p.x} ${y0}`:`L${p.x} ${y0}`)+`C${p.x} ${m} ${n.x} ${m} ${n.x} ${y1}`});
+    g+=`<path d="${d}" fill="none" stroke="#6b6b6b" stroke-width="1.5" marker-end="url(#ar)"/>`;
+    if(e.label){const p=e.path[0],n=e.path[1],y0=p.y+p.h/2,y1=n.y-n.h/2;tag(e.label,p.x+(n.x-p.x)*.5,(y0+y1)/2-2)}}
+  let k=0;for(const e of edges.filter(e=>e.back)){const p=by[e.from],n=by[e.to],right=p.x>=full/2,x=right?full-backW/2-2-(k%2)*6:backW/2+2+(k%2)*6;k++;const s=right?1:-1,px=p.x+s*p.w/2,nx=n.x+s*(n.w/2+5),q=8*Math.sign(n.y-p.y);
+    g+=`<path d="M${px} ${p.y}H${x-s*8}Q${x} ${p.y} ${x} ${p.y+q}V${n.y-q}Q${x} ${n.y} ${x-s*8} ${n.y}H${nx}" fill="none" stroke="#6b6b6b" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#ar)"/>`;if(e.label)tag(e.label,x,(p.y+n.y)/2)}
+  for(const n of nodes){const x=n.x-n.w/2,yy=n.y-n.h/2,end=n.kind==="start"||n.kind==="end";
+    g+=n.kind==="decision"?`<path d="M${n.x} ${yy-4}L${n.x+n.w/2} ${n.y}L${n.x} ${yy+n.h+4}L${x} ${n.y}z" fill="var(--panel)" stroke="var(--s4)" stroke-width="1.5" stroke-linejoin="round"/>`
+      :`<rect x="${x}" y="${yy}" width="${n.w}" height="${n.h}" rx="${end?n.h/2:10}" fill="${end?"var(--a)":"var(--panel)"}" stroke="${end?"none":"#4a4a4a"}"/>`;
+    g+=lines(n.t,n.x,n.y-(n.t.length-1)*8.5+4.5,"middle",13,end?"#fff":"var(--ink)",end?600:400)}
+  return `<svg viewBox="0 0 ${full} ${H}" width="${Math.min(W,full)}" role="img"><defs><marker id="ar" viewBox="0 0 8 8" refX="5" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="#8a8a8a"/></marker></defs>${g}${labs}</svg>`;
+}
+
+// 3D models from simple shapes, drawn face by face. Drag to turn.
+let stops=[];
+function model(b,el){
+  const st=$("div","stage"),cv=$("canvas");st.append(cv);el.append(st);el.append($("div","cap","Drag to turn it."));
+  const parts=(b.parts||[]).slice(0,60),faces=[],cols=["#338ced","#e76624","#00a888","#d28e05","#e24d8b","#0aac23","#9887ef","#eb6263"];
+  const rgb=c=>{const m=/^#?([0-9a-f]{6})$/i.exec(String(c||"").trim());return m?[0,2,4].map(i=>parseInt(m[1].slice(i,i+2),16)):null};
+  const dim=(v,d)=>Array.isArray(v)?[0,1,2].map(i=>num(v[i]??d)):v!=null?[num(v),num(v),num(v)]:[d,d,d];
+  const grid=(f,u,v)=>{const q=[];for(let i=0;i<u;i++)for(let j=0;j<v;j++)q.push([f(i/u,j/v),f((i+1)/u,j/v),f((i+1)/u,(j+1)/v),f(i/u,(j+1)/v)]);return q},T=Math.PI*2;
+  const mesh={
+    sphere(p){const r=num(p.r||p.radius||1),n=parts.length>20?10:parts.length>8?16:26;return grid((u,v)=>[r*Math.sin(v*Math.PI)*Math.cos(u*T),r*Math.cos(v*Math.PI),r*Math.sin(v*Math.PI)*Math.sin(u*T)],n,n*.7|0)},
+    box(p){const [a,c,d]=dim(p.size,1).map(v=>v/2),V=[[-a,-c,-d],[a,-c,-d],[a,c,-d],[-a,c,-d],[-a,-c,d],[a,-c,d],[a,c,d],[-a,c,d]];return [[0,3,2,1],[4,5,6,7],[0,1,5,4],[2,3,7,6],[1,2,6,5],[0,4,7,3]].map(f=>f.map(i=>V[i]))},
+    cylinder(p){const r=num(p.r||p.radius||.5),t=p.top==null?r:num(p.top),h=num(p.h||p.height||1)/2,n=20,q=grid((u,v)=>{const k=r+(t-r)*v;return[k*Math.cos(u*T),-h+v*2*h,k*Math.sin(u*T)]},n,1),ring=(k,y)=>[...Array(n).keys()].map(i=>[k*Math.cos(i/n*T),y,k*Math.sin(i/n*T)]);q.push(ring(r,-h).reverse());if(t>0)q.push(ring(t,h));return q},
+    cone(p){return mesh.cylinder({...p,top:0})},
+    torus(p){const r=num(p.r||p.radius||1),t=num(p.tube||.25);return grid((u,v)=>[(r+t*Math.cos(v*T))*Math.cos(u*T),t*Math.sin(v*T),(r+t*Math.cos(v*T))*Math.sin(u*T)],26,9)},
+    ring(p){const r=num(p.r||p.radius||1),i=num(p.inner||r*.6);return grid((u,v)=>{const k=i+(r-i)*v;return[k*Math.cos(u*T),0,k*Math.sin(u*T)]},36,2)},
+    line(p){return [[dim(p.from,0),dim(p.to,0)]]},
+  };
+  const rot=(v,[a,c,d])=>{let [x,y,z]=v,s,k;s=Math.sin(a),k=Math.cos(a);[y,z]=[y*k-z*s,y*s+z*k];s=Math.sin(c),k=Math.cos(c);[x,z]=[x*k+z*s,-x*s+z*k];s=Math.sin(d),k=Math.cos(d);[x,y]=[x*k-y*s,x*s+y*k];return[x,y,z]};
+  const objs=parts.map((p,i)=>{const f=(mesh[p.shape]||mesh.sphere)(p),tilt=dim(p.rotate,0).map(d=>d*Math.PI/180);return{p,at:dim(p.at,0),spin:num(p.orbit)||0,c:rgb(p.color)||rgb(cols[i%8]),f:f.map(q=>q.map(v=>rot(v,tilt))),two:p.shape==="ring",line:p.shape==="line",a:p.opacity==null?1:num(p.opacity)}});
+  let big=.5;for(const o of objs)for(const f of o.f)for(const v of f)big=Math.max(big,Math.hypot(v[0]+o.at[0],v[1]+o.at[1],v[2]+o.at[2]));
+  let ya=.6,xa=.38,drag=null,t0=performance.now(),last=t0,turn=!matchMedia("(prefers-reduced-motion:reduce)").matches,alive=true;
+  cv.onpointerdown=e=>{drag=[e.clientX,e.clientY];cv.setPointerCapture(e.pointerId)};cv.onpointerup=()=>drag=null;
+  cv.onpointermove=e=>{if(!drag)return;ya+=(e.clientX-drag[0])*.01;xa=Math.max(-1.5,Math.min(1.5,xa+(e.clientY-drag[1])*.01));drag=[e.clientX,e.clientY]};
+  const frame=now=>{
+    if(!alive||!cv.isConnected)return;if(document.hidden){setTimeout(()=>requestAnimationFrame(frame),500);return}
+    if(now-last<30){requestAnimationFrame(frame);return}
+    const w=st.clientWidth,h=st.clientHeight,dp=devicePixelRatio||1;if(cv.width!==w*dp){cv.width=w*dp;cv.height=h*dp}
+    if(turn&&!drag)ya+=(now-last)*.00025;last=now;
+    const x=cv.getContext("2d");x.setTransform(dp,0,0,dp,0,0);x.clearRect(0,0,w,h);
+    const k=Math.min(w,h*1.15)*.44/big,far=big*5,view=v=>{const s=Math.sin(ya),c=Math.cos(ya);let a=v[0]*c+v[2]*s,z=-v[0]*s+v[2]*c,sx=Math.sin(xa),cx=Math.cos(xa);return[a,v[1]*cx-z*sx,v[1]*sx+z*cx]},put=v=>{const q=far/(far-v[2]);return[w/2+v[0]*k*q,h/2-v[1]*k*q]};
+    const list=[],tags=[];
+    for(const o of objs){const an=o.spin*(now-t0)*.001*(turn?1:0),s=Math.sin(an),c=Math.cos(an),at=[o.at[0]*c+o.at[2]*s,o.at[1],-o.at[0]*s+o.at[2]*c];let top=-9e9;
+      for(const f of o.f){const q=f.map(v=>view([v[0]+at[0],v[1]+at[1],v[2]+at[2]])),z=q.reduce((m,v)=>m+v[2],0)/q.length,sc=q.map(put);
+        for(const v of sc)top=Math.max(top,-v[1]);
+        if(o.line){list.push({z,sc,o,l:1,line:true});continue}
+        const u=q[1].map((v,i)=>v-q[0][i]),e=q[q.length-1].map((v,i)=>v-q[0][i]),m=q[2].map((v,i)=>v-q[0][i]);
+        let n=[u[1]*m[2]-u[2]*m[1],u[2]*m[0]-u[0]*m[2],u[0]*m[1]-u[1]*m[0]];if(Math.hypot(...n)<1e-9)n=[m[1]*e[2]-m[2]*e[1],m[2]*e[0]-m[0]*e[2],m[0]*e[1]-m[1]*e[0]];
+        const len=Math.hypot(...n)||1,mid=q.reduce((a,v)=>a.map((t,i)=>t+v[i]/q.length),[0,0,0]),ctr=view(at);
+        // Point each face away from the middle of its shape, so the light falls the right way.
+        let sg=(n[0]*(mid[0]-ctr[0])+n[1]*(mid[1]-ctr[1])+n[2]*(mid[2]-ctr[2]))<0?-1:1;if(o.two)sg=n[2]<0?-1:1;
+        n=n.map(v=>v/len*sg);if(!o.two&&o.a>=1&&n[2]<-.25&&o.p.shape!=="torus")continue;
+        list.push({z,sc,o,l:Math.max(0,n[0]*-.4+n[1]*.6+n[2]*.7)})}
+      if(o.p.label){const v=put(view(at));tags.push({x:v[0],y:-top-8,t:String(o.p.label)})}}
+    list.sort((p,q)=>p.z-q.z);
+    for(const f of list){x.beginPath();f.sc.forEach((v,i)=>i?x.lineTo(...v):x.moveTo(...v));const g=.38+.72*f.l,c=f.o.c.map(v=>Math.min(255,v*g+(f.l>.9?(f.l-.9)*160:0))|0).join(",");x.globalAlpha=f.o.a;
+      if(f.line){x.strokeStyle=`rgb(${f.o.c})`;x.lineWidth=Math.max(1,num(f.o.p.width||3));x.lineCap="round";x.stroke();continue}
+      x.closePath();x.fillStyle=`rgb(${c})`;x.fill();if(f.o.a>=1){x.strokeStyle=x.fillStyle;x.lineWidth=.7;x.stroke()}}
+    x.globalAlpha=1;x.font="600 12px -apple-system,system-ui,sans-serif";x.textAlign="center";const placed=[];
+    for(const t of tags.sort((p,q)=>p.y-q.y)){const tw=x.measureText(t.t).width+12;let yy=Math.max(14,t.y),xx=Math.max(tw/2+4,Math.min(w-tw/2-4,t.x));for(let n=0;n<12&&placed.some(p=>Math.abs(p[0]-xx)<(p[2]+tw)/2&&Math.abs(p[1]-yy)<19);n++)yy+=19;placed.push([xx,yy,tw]);x.fillStyle="rgba(0,0,0,.62)";x.beginPath();x.roundRect(xx-tw/2,yy-13,tw,18,6);x.fill();x.fillStyle="#efefef";x.fillText(t.t,xx,yy)}
+    requestAnimationFrame(frame)};
+  requestAnimationFrame(frame);stops.push(()=>alive=false);
+}
+
+// What changed in a file, line by line, with a little of what's around it.
+function diff(a,b){
+  let A=a.split("\n"),B=b.split("\n");if(A.length*B.length>4e6){A=A.slice(0,1500);B=B.slice(0,1500)}
+  const n=A.length,m=B.length,L=Array.from({length:n+1},()=>new Uint16Array(m+1));
+  for(let i=n-1;i>=0;i--)for(let j=m-1;j>=0;j--)L[i][j]=A[i]===B[j]?L[i+1][j+1]+1:Math.max(L[i+1][j],L[i][j+1]);
+  const o=[];let i=0,j=0;while(i<n||j<m){if(i<n&&j<m&&A[i]===B[j]){o.push([" ",A[i]]);i++;j++}else if(i<n&&(j>=m||L[i+1][j]>=L[i][j+1])){o.push(["d",A[i++]])}else o.push(["a",B[j++]])}
+  let out="",gap=false;o.forEach((l,k)=>{const near=l[0]!==" "||o.slice(Math.max(0,k-2),k+3).some(q=>q[0]!==" ");if(!near){if(!gap)out+=`<div class="g">⋯</div>`;gap=true;return}gap=false;
+    out+=`<div class="${l[0]===" "?"g":l[0]}">${l[0]==="d"?"− ":l[0]==="a"?"+ ":"&nbsp; "}${esc(l[1])||"&nbsp;"}</div>`});
+  return out||"Nothing changed.";
+}
+
+let card=null,lastW=0;
+function size(){requestAnimationFrame(()=>say("height",Math.ceil(document.getElementById("card").getBoundingClientRect().height)))}
+function render(anim){
+  const root=document.getElementById("card");stops.forEach(f=>f());stops=[];root.innerHTML="";lastW=innerWidth;const W=innerWidth-40;
+  if(card.subtitle)root.append($("p","sub",esc(card.subtitle)));
+  (card.blocks||[]).forEach((b,i)=>{const s=$("section");s.style.animationDelay=i*70+"ms";if(!anim)s.style.animation="none";const body=$("div");if(b.title)s.append($("h3","",esc(b.title)));s.append(body);root.append(s);
+    try{(draw[b.type]||draw.text)(b,body,W);if(b.caption)s.append($("div","cap",esc(b.caption)))}catch(e){body.innerHTML='<p class="bad">This part couldn’t be drawn.</p>';say("problem",b.type+": "+e)}});
+  const src=(card.sources||[]).filter(s=>/^https?:\/\//.test(s.url||""));
+  if(src.length){const d=$("div","src","Sources");for(const s of src.slice(0,8)){const a=$("a","",esc(s.title||s.url));a.href="#";a.onclick=e=>{e.preventDefault();say("open",s.url)};d.append(a)}root.append(d)}
+  size();
+}
+function show(c){card=c;render(true)}
+// Saved pictures carry the title, which normally sits in the window's own bar.
+function exporting(on){document.getElementById("ttl")?.remove();if(on&&card.title){const h=$("h2","",esc(card.title));h.id="ttl";h.style.cssText="font-size:19px;margin:14px 20px 6px";document.body.prepend(h)}return Math.ceil(document.documentElement.scrollHeight)}
+addEventListener("resize",()=>{if(card&&Math.abs(innerWidth-lastW)>2&&!(card.blocks||[]).some(b=>b.type==="quiz"))render(false);else size()});
+document.addEventListener("toggle",size,true);
+say("ready");
+</script></body></html>

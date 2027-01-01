@@ -151,13 +151,13 @@ final class Executor {
             guard var s = a["url"]?.trimmingCharacters(in: .whitespaces), !s.isEmpty else { return Outcome(failed: true) }
             if !s.contains("://") { s = "https://" + s }
             guard let url = URL(string: s), ["http", "https"].contains(url.scheme ?? "") else { return Outcome(failed: true) }
-            NSWorkspace.shared.open(url)
+            Apps.browse(url)
             return Outcome(chip: "Opened \(url.host ?? s)")
         case "web_search":
             let q = a["query"] ?? ""
             var c = URLComponents(string: "https://www.google.com/search")!
             c.queryItems = [URLQueryItem(name: "q", value: q)]
-            if let url = c.url { NSWorkspace.shared.open(url) }
+            if let url = c.url { Apps.browse(url) }
             return Outcome(chip: "Searched")
         case "open_folder":
             let fm = FileManager.default
@@ -282,8 +282,25 @@ enum Apps {
         "itunes": "Music", "apple music": "Music", "calculator": "Calculator", "claude": "Claude",
     ]
 
+    /// Your choice of app for each kind of job (Settings › Jarvis › My apps).
+    static let choicesKey = "jarvisApps"
+    static var choices: MyApps { MyApps(UserDefaults.standard.dictionary(forKey: choicesKey) as? [String: String] ?? [:]) }
+
+    /// "notes" → your notes app, "chrome" → Google Chrome.
+    static func real(_ name: String) -> String {
+        let n = choices.resolve(name)
+        return aliases[n.lowercased()] ?? n
+    }
+
+    /// Opens a page in your chosen browser, or the Mac's default one.
+    static func browse(_ url: URL) {
+        if let name = choices.chosen["browser"], let app = find(name) {
+            NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+        } else { NSWorkspace.shared.open(url) }
+    }
+
     static func running(_ name: String) -> NSRunningApplication? {
-        let n = (aliases[name.lowercased()] ?? name).lowercased()
+        let n = real(name).lowercased()
         let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
         return apps.first { ($0.localizedName ?? "").lowercased() == n }
             ?? apps.first { ($0.localizedName ?? "").lowercased().hasPrefix(n) }
@@ -292,7 +309,7 @@ enum Apps {
 
     static func find(_ name: String) -> URL? {
         if let r = running(name), let url = r.bundleURL { return url }
-        let n = (aliases[name.lowercased()] ?? name).lowercased()
+        let n = real(name).lowercased()
         let fm = FileManager.default
         let dirs = ["/Applications", "/System/Applications", "/System/Applications/Utilities", "/Applications/Utilities",
                     fm.homeDirectoryForCurrentUser.appendingPathComponent("Applications").path]
@@ -326,9 +343,9 @@ enum Apps {
     }
 
     static func sameApp(_ app: NSRunningApplication, _ name: String) -> Bool {
-        let n = (aliases[name.lowercased()] ?? name).lowercased(), real = (app.localizedName ?? "").lowercased()
+        let n = real(name).lowercased(), shown = (app.localizedName ?? "").lowercased()
         let file = app.bundleURL.map { displayName($0).lowercased() } ?? ""
-        return real.contains(n) || file.contains(n)
+        return shown.contains(n) || file.contains(n)
     }
 
     static func displayName(_ url: URL) -> String { url.deletingPathExtension().lastPathComponent }

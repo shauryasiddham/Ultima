@@ -2,6 +2,7 @@ import SwiftUI
 import ApplicationServices
 import DesignSystem
 import Assistant
+import UltimaCore
 import Island
 
 /// Settings › Jarvis: talk key, voice, brain, permissions and memory.
@@ -9,6 +10,7 @@ struct JarvisPane: View {
     @ObservedObject var jarvis: Assistant
     @ObservedObject var memory: AssistantMemory
     @ObservedObject var claude: ClaudeAccount
+    @ObservedObject var reminders: Reminders
     @ObservedObject var appearance: IslandAppearance
     let applyAccessibility: () -> Void
     let requestAccessibility: () -> Void
@@ -18,11 +20,13 @@ struct JarvisPane: View {
     @State private var axOK = false
     @State private var screenOK = false
     @State private var confirmClear = false
+    @State private var apps: [String] = []
 
     init(jarvis: Assistant, appearance: IslandAppearance, applyAccessibility: @escaping () -> Void, requestAccessibility: @escaping () -> Void) {
         self.jarvis = jarvis
         memory = jarvis.memory
         claude = jarvis.claude
+        reminders = jarvis.reminders
         self.appearance = appearance
         self.applyAccessibility = applyAccessibility
         self.requestAccessibility = requestAccessibility
@@ -119,7 +123,48 @@ struct JarvisPane: View {
             } header: {
                 Text("Brain")
             } footer: {
-                FormNote("Everyday requests (volume, brightness, apps, windows, timers, music, Wi‑Fi…) run instantly on this Mac. Anything else goes to Claude using your Claude subscription, no API keys. For jobs inside an app or website, the buttons and text of the app in front (and sometimes a picture of its window) go to Claude while it works. Press Esc or your talk key to stop it. Jarvis always asks before sending, deleting, buying, submitting or running Terminal commands, never types passwords, and never touches Photos Taken. Fast answers in about 3 seconds; Smartest takes a little longer, and is always used for jobs inside apps.")
+                FormNote("Everyday requests (volume, brightness, apps, windows, timers, music, Wi‑Fi…) run instantly on this Mac. Anything else goes to Claude using your Claude subscription, no API keys. For jobs inside an app or website, the buttons and text of the app in front (and sometimes a picture of its window) go to Claude while it works. Press Esc or your talk key to stop it. Jarvis always asks before sending, deleting, buying, submitting or running Terminal commands, never types passwords, and never touches Photos Taken. Documents and your screen are only sent when you ask about them, and never in a request that can also reach the web. Fast answers in about 3 seconds; Smartest takes a little longer, and is always used for jobs inside apps.")
+            }
+
+            Section {
+                ForEach(MyApps.kinds) { k in
+                    Picker(k.title, selection: Binding(get: { jarvis.myApps[k.id] ?? "" }, set: { jarvis.myApps[k.id] = $0.isEmpty ? nil : $0 })) {
+                        Text("Automatic").tag("")
+                        ForEach(appChoices(k.id), id: \.self) { Text($0).tag($0) }
+                    }
+                }
+            } header: {
+                Text("My Apps")
+            } footer: {
+                FormNote("Jarvis uses these instead of Apple's. You can also just tell him: “use Folio for notes”. Say “Apple Notes” when you do mean Apple's.")
+            }
+
+            Section {
+                if reminders.list.isEmpty {
+                    Text("None yet. Try “remind me to stretch in 20 minutes” or “every weekday at 8, sum up the tech news”.")
+                        .foregroundStyle(Palette.textSecondary)
+                }
+                ForEach(reminders.list) { r in
+                    HStack {
+                        Image(systemName: r.isRoutine ? "gearshape.arrow.triangle.2.circlepath" : "bell")
+                            .foregroundStyle(Palette.textSecondary)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(r.text)
+                            Text(r.paused ? "Paused" : r.schedule.spoken().prefix(1).uppercased() + r.schedule.spoken().dropFirst())
+                                .font(.callout).foregroundStyle(Palette.textSecondary)
+                        }
+                        Spacer()
+                        if !r.schedule.every.isEmpty { Button(r.paused ? "Resume" : "Pause") { reminders.setPaused(r.id, !r.paused) } }
+                        Button { reminders.remove(r.id) } label: { Image(systemName: "minus.circle.fill") }
+                            .buttonStyle(.borderless)
+                            .foregroundStyle(.red)
+                            .accessibilityLabel("Delete")
+                    }
+                }
+            } header: {
+                Text("Reminders and Routines")
+            } footer: {
+                FormNote("Routines are jobs Jarvis does by himself. They can look things up, write documents and change simple settings, but never click, type, send or delete. Ultima has to be open; anything missed appears when your Mac is back.")
             }
 
             Section("Voice") {
@@ -148,8 +193,21 @@ struct JarvisPane: View {
                             .foregroundStyle(.red)
                     }
                 }
+                ForEach(memory.skills) { s in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("How to: \(s.name)")
+                            Text(s.how).font(.callout).foregroundStyle(Palette.textSecondary).lineLimit(3)
+                        }
+                        Spacer()
+                        Button { memory.unlearn(s.name) } label: { Image(systemName: "minus.circle.fill") }
+                            .buttonStyle(.borderless)
+                            .foregroundStyle(.red)
+                            .accessibilityLabel("Forget")
+                    }
+                }
                 Button("Clear Memory…", role: .destructive) { confirmClear = true }
-                    .disabled(memory.facts.isEmpty)
+                    .disabled(memory.facts.isEmpty && memory.skills.isEmpty)
                     .confirmationDialog("Forget everything Jarvis remembers?", isPresented: $confirmClear) {
                         Button("Forget Everything", role: .destructive) { memory.clear() }
                     }
@@ -159,9 +217,15 @@ struct JarvisPane: View {
                 FormNote("Kept only on this Mac. Jarvis also remembers the last few minutes of conversation so follow-ups like “turn it up more” work. Facts and the recent conversation are included when a request goes to Claude.")
             }
         }
-        .onAppear { refresh(); claude.refresh() }
+        .onAppear { refresh(); claude.refresh(); apps = Assistant.installedApps() }
         .task { languages = await Assistant.speechLanguages() }
         .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in refresh() }
+    }
+
+    private func appChoices(_ kind: String) -> [String] {
+        // Keeps showing your choice even if that app was removed.
+        let mine = jarvis.myApps[kind].map { [$0] } ?? []
+        return apps + mine.filter { !apps.contains($0) }
     }
 
     private func refresh() {

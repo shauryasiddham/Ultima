@@ -28,6 +28,10 @@ import Assistant
 ///   --spoken                     with --assistant: treat the request as dictated (words may be misheard)
 ///   --dictation-test DIR         run the recordings (.caf) in a folder through the old and new dictation, log both, quit
 ///   --type-test TEXT             open Jarvis's text box, type TEXT into it, log who has the keyboard, then send it
+///   --card-test FILE             show a card from a JSON file
+///   --card-picture FILE          save the card on screen as a picture at the end of --wait (with --card-test or --assistant)
+///   --ring-test                  ring a spot on screen, as "show me how" does
+///   --reminder-test TEXT         show a reminder as if it were due now
 ///   --fan-test                   run the supervised fan-control test and print the result
 ///   --autoquit-test BUNDLE_ID    pretend an hour passed and run that one app's auto-quit rule
 ///   --onboarding-step N          open the welcome tour at step N (with --show-onboarding)
@@ -36,7 +40,7 @@ import Assistant
 enum DevHooks {
     static let args = ProcessInfo.processInfo.arguments
     static var isActive: Bool {
-        args.contains { $0.hasPrefix("--show-") || ["--snapshot", "--island-demo", "--expand-island", "--ask", "--fan-test", "--autoquit-test", "--hud", "--device-demo", "--cleaning-demo", "--island-page", "--assistant", "--assistant-demo", "--fullscreen-test", "--hud-fullscreen-test", "--page-test", "--mic-test", "--stress", "--screen-test", "--dictation-test", "--type-test"].contains($0) }
+        args.contains { $0.hasPrefix("--show-") || ["--snapshot", "--island-demo", "--expand-island", "--ask", "--fan-test", "--autoquit-test", "--hud", "--device-demo", "--cleaning-demo", "--island-page", "--assistant", "--assistant-demo", "--fullscreen-test", "--hud-fullscreen-test", "--page-test", "--mic-test", "--stress", "--screen-test", "--dictation-test", "--type-test", "--card-test", "--ring-test", "--reminder-test"].contains($0) }
     }
 
     static func value(_ flag: String) -> String? {
@@ -130,6 +134,16 @@ enum DevHooks {
                 DispatchQueue.main.asyncAfter(deadline: .now() + (spoken ? 1 : 0)) { app.jarvis.ask(q, spoken: spoken) }
             }
             delay += Double(value("--wait").flatMap(Double.init) ?? 8)
+        }
+        if let f = value("--card-test") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { app.jarvis.logSteps { FileHandle.standardError.write(("jarvis: " + $0 + "\n").data(using: .utf8)!) }; app.jarvis.cards.testShow(f) }
+            delay += 2.5
+        }
+        if args.contains("--ring-test") { DispatchQueue.main.asyncAfter(deadline: .now() + delay) { app.jarvis.testRing() }; delay += 1.2 }
+        if let t = value("--reminder-test") { DispatchQueue.main.asyncAfter(deadline: .now() + delay) { app.jarvis.testReminder(t) }; delay += 2 }
+        if let f = value("--card-picture") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { app.jarvis.cards.testPicture(f) { FileHandle.standardError.write("card picture: \($0)\n".data(using: .utf8)!) } }
+            delay += 1.5
         }
         if let file = value("--screen-test") {
             let script = FileManager.default.contents(atPath: file)

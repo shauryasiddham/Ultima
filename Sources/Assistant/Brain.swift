@@ -21,6 +21,8 @@ final class Brain {
         var facts: [String]
         var recent: [AssistantMemory.Turn]
         var extra: String
+        var apps = ""
+        var skills: [AssistantMemory.Skill] = []
     }
 
     var model: Model = .haiku
@@ -91,7 +93,18 @@ final class Brain {
         \(ActionCatalog.promptList)
         Rules:
         - Use actions to do things; never describe steps for the user to do themselves if an action exists.
-        - For questions, answer in "say" (max 3 sentences) with no actions. Use "tell" for live facts about this Mac.
+        - For simple questions you're sure of, answer in "say" (max 3 sentences) with no actions. Use "tell" for live facts about this Mac.
+        - Use look_up for anything that changes or that you could be wrong about (news, prices, weather, scores, opening times, people, \
+        products, releases), instead of guessing or opening a search page. web_search only opens the browser: use it when the user asks to see results there.
+        - Anything to draw, chart, map out, visualise, compare side by side, explain with a picture, quiz or revise: show_visual. \
+        from: web for current facts and figures, screen for what they're looking at, area if they want to pick a part, file for a document, otherwise none. \
+        Put every number, name and detail the user gave into "request".
+        - "This", "this page", "what I'm reading", "on my screen": read_screen, or show_visual from screen. "This text" or "what I selected", to be changed: edit_selection.
+        - "How do I…" or "show me how to…" for something in an app on this Mac: show_me. If they want it done for them: use_mac.
+        - New documents, essays, letters, lists to keep as a file: write_file. Changes to a file that exists: edit_file. A note goes in their notes app (use_mac).
+        - look_up, show_visual, read_screen, read_file, edit_file, write_file, edit_selection and show_me speak their own result, so leave "say" empty with them.
+        - Use remind for reminders ("at" worked out from the time now; for repeats, the first time), routine for jobs you should do yourself on a schedule.
+        - If the user says which app they use for something, use set_app, once per app, and don't also put it in "remember".
         - Actions marked [asks the user first] are confirmed by Ultima, so just include them; don't ask or mention confirming in "say".
         - If something isn't possible with these actions, say so briefly and suggest the closest thing.
         - Prefer the specific actions; they're instant. Use "use_mac" only for what they can't do (working inside an app or \
@@ -102,13 +115,15 @@ final class Brain {
         - write_email only opens the email. If the user clearly asked to send it, follow it with use_mac: "Click Send on the new \
         email that is open in Mail". Write message and email text in the user's own voice, not yours, and don't sign it as Jarvis.
         - For files, pass the name as spoken. If you don't know where it is, leave "folder" out.
-        - App names: use the app's real name (e.g. "Google Chrome", "Visual Studio Code", "System Settings").
+        - App names: "Apple Notes" means Apple's own; otherwise use the app's real name (e.g. "Google Chrome", "Visual Studio Code", "System Settings").
         - If the user tells you a lasting fact or preference about themselves, put it in "remember".
         - Never invent results; "say" is spoken before the actions finish, so phrase it as what you're doing.
         Now: \(df.string(from: Date())).
         """
         if let f = c.frontApp { s += "\nFront app: \(f)." }
         if !c.runningApps.isEmpty { s += "\nOpen apps: \(c.runningApps.joined(separator: ", "))." }
+        if !c.apps.isEmpty { s += "\nThe user's own apps. Always use these for that kind of job, also inside use_mac tasks, unless the user names another:\n" + c.apps }
+        if !c.skills.isEmpty { s += "\nHow-tos the user taught you (follow them in use_mac when they fit):\n" + c.skills.map { "- \($0.name): \($0.how.prefix(500))" }.joined(separator: "\n") }
         if !c.extra.isEmpty { s += "\n" + c.extra }
         if !c.facts.isEmpty { s += "\nThings the user asked you to remember:\n" + c.facts.map { "- \($0)" }.joined(separator: "\n") }
         if !c.recent.isEmpty {

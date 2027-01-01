@@ -30,6 +30,7 @@ cp "$ICON_CACHE" "$APP/Contents/Resources/AppIcon.icns"
 # Optional root fan helper and its installer (the user installs it once with sudo).
 mkdir -p "$APP/Contents/Helpers"
 cp "$BIN_DIR/UltimaFanHelper" "$APP/Contents/Helpers/UltimaFanHelper"
+cp Support/card.html "$APP/Contents/Resources/card.html"
 cp scripts/install-fan-helper.sh "$APP/Contents/Resources/install-fan-helper.sh"
 chmod 755 "$APP/Contents/Resources/install-fan-helper.sh"
 # Embed any frameworks SwiftPM produced (Sparkle, later).

@@ -29,6 +29,10 @@ public final class Assistant: ObservableObject {
     @Published public private(set) var lastProblem: String?
     public let memory = AssistantMemory()
     public let claude = ClaudeAccount()
+    public let cards = Cards()
+    public let reminders = Reminders()
+    /// Your app for each kind of job: "notes" → "Folio".
+    @Published public var myApps: [String: String] { didSet { defaults.set(myApps, forKey: Apps.choicesKey) } }
 
     private let model: IslandModel
     private let key = TalkKey()
@@ -40,15 +44,19 @@ public final class Assistant: ObservableObject {
     /// A "Should I?" waiting for yes or no. Always answered: no answer counts as no.
     private var pending: ((Bool) -> Void)?
     private let agent = ScreenAgent()
+    private let studio: Studio
+    private let guide = Guide()
     /// Goes up with every new request, so leftovers of an older one can tell they're no longer wanted.
     private var job = 0
     private var listening = false
     /// False for test launches: no microphone or speech prompts.
-    public var allowPrompts = true { didSet { executor.allowPrompts = allowPrompts; memory.keeps = allowPrompts } }
+    public var allowPrompts = true { didSet { executor.allowPrompts = allowPrompts; memory.keeps = allowPrompts; cards.keeps = allowPrompts; reminders.keeps = allowPrompts } }
 
     public init(model: IslandModel, controls: SystemControls) {
         self.model = model
         executor = Executor(controls: controls, model: model)
+        studio = Studio(files: executor.files)
+        myApps = Apps.choices.chosen
         enabled = defaults.object(forKey: "jarvisEnabled") as? Bool ?? true
         talkKey = TalkKey.Key(rawValue: defaults.string(forKey: "jarvisTalkKey") ?? "") ?? .rightOption
         speakReplies = defaults.object(forKey: "jarvisSpeak") as? Bool ?? true
@@ -60,6 +68,9 @@ public final class Assistant: ObservableObject {
         speaker.voiceID = voiceID
         brain.model = smartModel ? .sonnet : .haiku
         executor.hooks.forgetMemory = { [weak self] in self?.memory.clear() }
+
+        reminders.onDue = { [weak self] in self?.due($0) }
+        cards.onButton = { [weak self] id, card in self?.pressed(id, on: card) }
 
         key.onPrepare = { [weak self] in self?.prepareListening() }
         key.onDoubleTap = { [weak self] in self?.toggleTyping() }
@@ -94,6 +105,7 @@ public final class Assistant: ObservableObject {
     public func start() {
         applySettings()
         prepareDictation()
+        reminders.start()
     }
 
     /// Gets the dictation engine and the names it should expect ready, so talking starts at once.
@@ -269,6 +281,8 @@ public final class Assistant: ObservableObject {
         busy = false
         brain.cancel()
         agent.cancel()
+        studio.cancel()
+        guide.cancel()
         answerPending(false)
     }
 
@@ -313,7 +327,7 @@ public final class Assistant: ObservableObject {
         handle(text, spoken: spoken)
     }
 
-    private func handle(_ raw: String, spoken: Bool, heard: DictationText.Heard? = nil) {
+    private func handle(_ raw: String, spoken: Bool, heard: DictationText.Heard? = nil, routine: Bool = false) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else {
             showAnswer(heard: "", say: "I didn't catch that.", done: [], speak: false, hideAfter: 1.8)
@@ -341,13 +355,19 @@ public final class Assistant: ObservableObject {
         model.setAssistant(.init(phase: .thinking, transcript: text))
         let front = NSWorkspace.shared.frontmostApplication?.localizedName
         let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.compactMap(\.localizedName)
-        let ctx = Brain.Context(frontApp: front, runningApps: apps, facts: memory.facts, recent: memory.recent, extra: spoken ? Self.spokenNote(heard?.other) : "")
+        var extra = spoken ? Self.spokenNote(heard?.other) : ""
+        if routine { extra += Self.routineNote }
+        if let c = cards.showing { extra += "\nA card called “\(c.title)” is on screen. For changes to it use show_visual with change true." }
+        if !agent.lastSteps.isEmpty { extra += "\nWhat you last did step by step in apps: \(agent.lastSteps.joined(separator: "; "))." }
+        let ctx = Brain.Context(frontApp: front, runningApps: apps, facts: memory.facts, recent: memory.recent, extra: extra, apps: Apps.choices.prompt, skills: memory.skills)
         let me = job
         brain.think(text, context: ctx) { [weak self] result in
             guard let self, self.job == me else { return }
             self.busy = false
             switch result {
-            case .success(let plan): self.carryOut(plan, heard: text)
+            case .success(var plan):
+                if routine { plan.actions.removeAll { !Self.fineAlone($0) } }
+                self.carryOut(plan, heard: text, routine: routine)
             case .failure(let e): self.explain(e, heard: text)
             }
         }
@@ -390,7 +410,18 @@ public final class Assistant: ObservableObject {
         scheduleHide(after: 30)
     }
 
-    private func carryOut(_ plan: AssistantPlan, heard: String) {
+    private static let routineNote = """
+
+    This is a routine the user scheduled, running by itself while they may be busy with something else. Don't use use_mac, show_me, \
+    edit_selection or read_screen, and nothing that asks first. For information use look_up with visual true, so it stays on screen.
+    """
+
+    /// What a routine may do with nobody watching: nothing that types, clicks, quits, sends or can't be undone.
+    private static func fineAlone(_ a: AssistantAction) -> Bool {
+        !ActionCatalog.isRisky(a) && !["use_mac", "show_me", "edit_selection", "read_screen", "edit_file", "quit_app", "sleep", "lock_screen", "cleaning_mode", "screenshot", "routine", "remind"].contains(a.name)
+    }
+
+    private func carryOut(_ plan: AssistantPlan, heard: String, routine: Bool = false) {
         if let fact = plan.remember { memory.remember(fact) }
         let known = plan.actions.filter { ActionCatalog.spec($0.name) != nil }
         // Working in an app can take a while, so say the reply up front instead of at the end.
@@ -399,7 +430,9 @@ public final class Assistant: ObservableObject {
             if speakReplies, !say.isEmpty { speaker.say(Self.spoken(say)) }
             say = ""
         }
-        next(known[...], Progress(heard: heard, say: say))
+        // These come back with their own answer.
+        if known.contains(where: { Studio.names.contains($0.name) || $0.name == "show_me" }) { say = "" }
+        next(known[...], Progress(heard: heard, say: say, routine: routine))
     }
 
     /// What one request has done so far.
@@ -408,6 +441,7 @@ public final class Assistant: ObservableObject {
         var say: String
         var chips: [String] = []
         var extra: [String] = []
+        var routine = false
     }
 
     /// Carries out the steps one after another; each finishes before the next starts.
@@ -439,6 +473,12 @@ public final class Assistant: ObservableObject {
 
         if a.name == "use_mac" {
             useMac(a["task"] ?? p.heard, p) { finish($0) }
+        } else if a.name == "show_me" {
+            showMe(a["task"] ?? p.heard, p) { finish($0) }
+        } else if Studio.names.contains(a.name) {
+            work(a, p) { finish($0) }
+        } else if Self.own.contains(a.name) {
+            doOwn(a) { finish($0) }
         } else if ActionCatalog.isRisky(a) {
             executor.prepare(a) { [weak self] r in
                 guard let self, self.job == me else { return }
@@ -488,7 +528,9 @@ public final class Assistant: ObservableObject {
             }
         }
         // The smarter model is as quick per step here and makes far fewer slips (measured), so it always does this part.
-        let goal = task == p.heard ? task : "\(task)\nThe user's own words: \(p.heard)"
+        var goal = task == p.heard ? task : "\(task)\nThe user's own words: \(p.heard)"
+        if !myApps.isEmpty { goal += "\nApps the user prefers (use these unless they named another):\n\(Apps.choices.prompt)" }
+        if !memory.skills.isEmpty { goal += "\nHow-tos the user taught you, if one fits:\n" + memory.skills.suffix(10).map { "\($0.name): \($0.how)" }.joined(separator: "\n") }
         agent.start(goal, makeMind: { ClaudeSession(model: Brain.Model.sonnet.rawValue, system: ScreenAgent.instructions) }) { [weak self] ending in
             guard let self, self.job == me else { return }
             switch ending {
@@ -501,6 +543,130 @@ public final class Assistant: ObservableObject {
                 self.explain(e, heard: p.heard)
             case .failed(let e): done(.init(say: e.message, failed: true))
             }
+        }
+    }
+
+    // MARK: Web, cards, documents, teaching
+
+    private func work(_ a: AssistantAction, _ p: Progress, done: @escaping (Executor.Outcome) -> Void) {
+        let me = job
+        working(p.heard, Studio.status(a))
+        studio.start(a, heard: p.heard, onCard: cards.showing, status: { [weak self] s in
+            guard let self, self.job == me, !self.listening else { return }
+            self.working(p.heard, s)
+        }) { [weak self] r in
+            guard let self, self.job == me else { return }
+            switch r {
+            case .success(let o):
+                // A routine's answer stays up until you've seen it.
+                let card = o.card ?? (p.routine && !o.say.isEmpty ? Card(["title": String(p.heard.prefix(60)), "blocks": [["type": "text", "text": o.say]]]) : nil)
+                if let card { self.cards.show(card) }
+                done(.init(chip: o.chip, say: o.say))
+            case .failure(let e) where e.signIn:
+                self.busy = false
+                self.explain(e, heard: p.heard)
+            case .failure(let e): done(.init(say: e.message, failed: true))
+            }
+        }
+    }
+
+    private func showMe(_ task: String, _ p: Progress, done: @escaping (Executor.Outcome) -> Void) {
+        guard AXIsProcessTrusted() else {
+            done(.init(say: "To point at things I need Accessibility. Turn on Ultima in System Settings, Privacy and Security, Accessibility.", failed: true))
+            return
+        }
+        let me = job
+        working(p.heard, "Looking at your screen…")
+        guide.onStep = { [weak self] s in
+            guard let self, self.job == me, !self.listening else { return }
+            self.working(p.heard, s)
+            if self.speakReplies { self.speaker.say(s) }
+        }
+        guide.start(task) { [weak self] ending in
+            guard let self, self.job == me else { return }
+            switch ending {
+            case .finished(let s): done(.init(say: s))
+            case .stopped:
+                self.stopWork()
+                self.showAnswer(heard: p.heard, say: "Stopped.", done: [], speak: false, hideAfter: 2)
+            case .failed(let e) where e.signIn:
+                self.busy = false
+                self.explain(e, heard: p.heard)
+            case .failed(let e): done(.init(say: e.message, failed: true))
+            }
+        }
+    }
+
+    /// Actions about Jarvis's own things: reminders, cards, your apps, how-tos.
+    private static let own: Set<String> = ["remind", "routine", "list_reminders", "cancel_reminder", "set_app", "learn", "save_card", "close_card"]
+
+    private func doOwn(_ a: AssistantAction, done: @escaping (Executor.Outcome) -> Void) {
+        switch a.name {
+        case "remind", "routine":
+            let text = (a[a.name == "routine" ? "task" : "text"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let s = a["in"].flatMap(Double.init).map { Schedule(at: Date().addingTimeInterval($0)) } ?? Schedule(at: a["at"], every: a["every"])
+            guard !text.isEmpty, let s else { done(.init(say: "When should that be?", failed: true)); return }
+            reminders.add(Reminder(text: text, schedule: s, isRoutine: a.name == "routine"))
+            let soon = a["in"].flatMap(Double.init)
+            let when = soon.map { "in \($0 < 90 ? "\(Int($0)) seconds" : $0 < 5400 ? "\(Int(($0 / 60).rounded())) minutes" : DurationText.clock($0))" } ?? s.spoken()
+            done(.init(chip: a.name == "routine" ? "Routine set" : "Reminder set", say: a.name == "routine" ? "I'll do that \(when)." : "I'll remind you \(when)."))
+        case "list_reminders":
+            guard !reminders.list.isEmpty else { done(.init(say: "You have no reminders.")); return }
+            let rows = reminders.list.map { [$0.text, ($0.isRoutine ? "I do this " : "") + ($0.paused ? "paused" : ($0.schedule.every.isEmpty ? $0.schedule.spoken() : $0.schedule.spoken()))] }
+            if let c = Card(["title": "Reminders", "blocks": [["type": "table", "columns": ["What", "When"], "rows": rows]]]) { cards.show(c, separate: true) }
+            done(.init(say: "You have \(rows.count)."))
+        case "cancel_reminder":
+            let hits = reminders.matching(a["text"] ?? "")
+            guard !hits.isEmpty else { done(.init(say: "I couldn't find that reminder.", failed: true)); return }
+            hits.forEach { reminders.remove($0.id) }
+            done(.init(chip: hits.count == 1 ? "Cancelled" : "Cancelled \(hits.count)", say: hits.count == 1 ? "Cancelled: \(hits[0].text)." : nil))
+        case "set_app":
+            guard let kind = MyApps.kind(a["kind"] ?? ""), let name = a["app"] else { done(.init(say: "Which app, and for what?", failed: true)); return }
+            guard let url = Apps.find(name) else { done(.init(say: "I couldn't find an app called \(name).", failed: true)); return }
+            let app = Apps.displayName(url)
+            myApps[kind.id] = app
+            done(.init(chip: "\(kind.title): \(app)", say: "I'll use \(app) for \(kind.title.lowercased()) from now on."))
+        case "learn":
+            guard let name = a["name"], let how = a["how"], !how.isEmpty else { done(.init(say: "What should I remember how to do?", failed: true)); return }
+            memory.learn(name, how)
+            done(.init(chip: "Learned", say: "I'll remember how to do that."))
+        case "save_card":
+            cards.save(pdf: a["format"] == "pdf") { url in done(url.map { .init(chip: "Saved \($0.lastPathComponent)", say: "It's in your Downloads.") } ?? .init(say: "There's no card on screen to save.", failed: true)) }
+        default:
+            done(cards.closeCurrent() ? .init(chip: "Closed") : .init(say: "There's no card on screen.", failed: true))
+        }
+    }
+
+    /// A reminder's time has come.
+    private func due(_ r: Reminder) {
+        if r.isRoutine {
+            // Never talk over you or something that's still running.
+            guard !busy, !listening, pending == nil, model.assistant?.phase != .typing else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in self?.due(r) }
+                return
+            }
+            handle(r.text, spoken: false, routine: true)
+            return
+        }
+        NSSound(named: "Glass")?.play()
+        model.showToast(symbol: "bell.fill", tint: .orange, title: r.text, subtitle: "Reminder", duration: 8, pulse: true)
+        if speakReplies, !listening { speaker.say("A reminder: \(r.text).") }
+        let card = Card(["title": "Reminder", "text": r.text, "blocks": [
+            ["type": "text", "text": "**\(r.text)**"],
+            ["type": "buttons", "items": [["id": "done", "label": "Done"], ["id": "snooze", "label": "In 10 minutes"]]],
+        ]])
+        if let card { cards.show(card, separate: true) }
+    }
+
+    private func pressed(_ id: String, on card: Card) {
+        switch id {
+        case "snooze":
+            let o = (try? JSONSerialization.jsonObject(with: Data(card.json.utf8))) as? [String: Any]
+            if let t = o?["text"] as? String { reminders.add(Reminder(text: t, schedule: Schedule(at: Date().addingTimeInterval(600)))) }
+        case "undo":
+            _ = cards.closeCurrent()
+            executor.perform(AssistantAction("undo_files")) { [weak self] o in self?.showAnswer(heard: "", say: o.say ?? o.chip ?? "Undone.", done: [], speak: false, hideAfter: 2.5) }
+        default: break
         }
     }
 
@@ -565,7 +731,14 @@ public final class Assistant: ObservableObject {
     }
 
     /// Test launches: log every step of real requests.
-    public func logSteps(_ log: @escaping (String) -> Void) { agent.log = log }
+    public func logSteps(_ log: @escaping (String) -> Void) { agent.log = log; studio.log = log; guide.log = log; cards.log = log }
+
+    /// Test launches: rings a spot on screen for a moment.
+    public func testRing() { guide.demo() }
+    /// Test launches: shows a reminder as if it had just come due.
+    public func testReminder(_ text: String) { due(Reminder(text: text, schedule: Schedule(at: Date()))) }
+    /// Every installed app, for the My apps list.
+    public static func installedApps() -> [String] { Apps.installedNames().sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending } }
 
     /// Screenshots only.
     public func preview(_ phase: IslandModel.AssistantState.Phase) {

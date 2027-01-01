@@ -7,11 +7,11 @@ import SystemKit
 /// Runs on its own queue: searching and macOS's folder permission prompts can take a moment.
 final class FileWork {
     static let names: Set<String> = ["new_folder", "rename_file", "move_file", "copy_file", "trash_file", "show_file", "list_folder", "find_file", "undo_files"]
-    private let queue = DispatchQueue(label: "ultima.filework", qos: .userInitiated)
+    let queue = DispatchQueue(label: "ultima.filework", qos: .userInitiated)
     private let home = FileManager.default.homeDirectoryForCurrentUser.path
-    private let fm = FileManager.default
+    let fm = FileManager.default
     private var undo: [(what: String, run: () throws -> Void)] = []
-    private struct Oops: Error { let say: String }
+    struct Oops: Error { let say: String }
 
     func run(_ a: AssistantAction, done: @escaping (Executor.Outcome) -> Void) {
         queue.async {
@@ -90,7 +90,7 @@ final class FileWork {
         }
     }
 
-    private func remember(_ what: String, _ run: @escaping () throws -> Void) {
+    func remember(_ what: String, _ run: @escaping () throws -> Void) {
         undo.append((what, run))
         if undo.count > 10 { undo.removeFirst() }
     }
@@ -114,7 +114,7 @@ final class FileWork {
         if fm.fileExists(atPath: url.path) { throw Oops(say: "There's already something called \(url.lastPathComponent) there, so I left it alone.") }
     }
 
-    private func allow(_ url: URL, changing: Bool) throws {
+    func allow(_ url: URL, changing: Bool) throws {
         for path in [url.path, url.resolvingSymlinksInPath().path] {
             if let why = FileRules.problem(path, home: home, changing: changing) { throw Oops(say: why) }
         }
@@ -172,7 +172,7 @@ final class FileWork {
         }
     }
 
-    private func item(_ a: AssistantAction, openOnly: Bool = false) throws -> URL {
+    func item(_ a: AssistantAction, openOnly: Bool = false) throws -> URL {
         if let p = a["path"] { return URL(fileURLWithPath: p) }
         let name = a["name"] ?? ""
         guard !name.isEmpty else { throw Oops(say: "Which file?") }
@@ -219,7 +219,7 @@ final class FileWork {
         return (best.isEmpty ? urls : best).map { ($0, Self.date($0)) }.sorted { $0.1 > $1.1 }.map(\.0)
     }
 
-    private static func explain(_ e: Error) -> String {
+    static func explain(_ e: Error) -> String {
         let n = e as NSError
         if n.code == NSFileReadNoPermissionError || n.code == NSFileWriteNoPermissionError || n.code == 1 || n.code == 257 { return "macOS won't let me into that folder. You can allow Ultima in System Settings, Privacy and Security, Files and Folders." }
         return "That didn't work: \(n.localizedDescription)"

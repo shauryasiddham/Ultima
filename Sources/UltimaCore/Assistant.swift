@@ -128,6 +128,22 @@ public enum ActionCatalog {
         Spec(name: "use_mac", args: "task (a full description of the goal, with every name, text and detail needed)", summary: "Operate any app or website like a person would: look at the screen, click, type, scroll, use menus. For anything the other actions can't do", risky: false),
         Spec(name: "write_email", args: "to (name or address, optional), subject, body", summary: "Open a new email, filled in and ready to check. Does not send it", risky: false),
         Spec(name: "send_message", args: "to (contact name, phone number or email), text", summary: "Send a text with the Messages app", risky: true),
+        Spec(name: "look_up", args: "question, visual true|false (also draw a card)", summary: "Search the live web and answer. For news, prices, weather, sport, people, products, anything recent or that you're not sure of", risky: false),
+        Spec(name: "show_visual", args: "request (everything to draw, in full), from none|web|screen|area|file, file (if from file), folder (optional), change true|false (true: change the card on screen)", summary: "Draw a card beside the user's work: flowchart, mind map, timeline, bar/line/pie chart, table, labelled diagram, worked maths, steps, 3D model or quiz", risky: false),
+        Spec(name: "read_screen", args: "question, area true|false (true: the user drags over the part they mean)", summary: "Read what's on screen (page, document, app) and answer about it: explain, summarise, translate, find", risky: false),
+        Spec(name: "show_me", args: "task", summary: "Teach the user to do something in an app: rings each button on their real screen and waits for them to click it", risky: false),
+        Spec(name: "read_file", args: "name, folder (optional), question", summary: "Read a document (PDF, Word, text, spreadsheet CSV, code, picture) and answer about it", risky: false),
+        Spec(name: "edit_file", args: "name, folder (optional), change (exactly what to change)", summary: "Change the text inside a Word, text, Markdown, CSV, RTF or code file, keeping its formatting. Can be undone", risky: false),
+        Spec(name: "write_file", args: "name, kind word|pdf|text|markdown|csv|webpage, folder (default desktop), request (what it should contain, in full), from none|web|screen|file, file (if from file)", summary: "Write a new document and save it", risky: false),
+        Spec(name: "edit_selection", args: "change", summary: "Rewrite the text the user has selected, in place, in any app (fix, shorten, translate, change tone)", risky: false),
+        Spec(name: "save_card", args: "format picture|pdf", summary: "Save the card on screen to Downloads", risky: false),
+        Spec(name: "close_card", args: "", summary: "Close the card on screen", risky: false),
+        Spec(name: "remind", args: "text (what to say when it's due), at (YYYY-MM-DD HH:MM), every (optional: day|weekday|week|month|hour|N minutes|N hours|N days|monday, thursday)", summary: "Set a reminder, once or repeating", risky: false),
+        Spec(name: "routine", args: "task (the full request to carry out each time), at (YYYY-MM-DD HH:MM of the first time), every (as in remind)", summary: "Schedule a job for Jarvis to do by himself, such as a news summary every weekday at 8", risky: false),
+        Spec(name: "list_reminders", args: "", summary: "Show all reminders and routines", risky: false),
+        Spec(name: "cancel_reminder", args: "text (words from it, or all)", summary: "Cancel a reminder or routine", risky: false),
+        Spec(name: "set_app", args: "kind \(MyApps.kinds.map(\.id).joined(separator: "|")), app", summary: "Remember which app the user wants for a kind of job", risky: false),
+        Spec(name: "learn", args: "name (short), how (numbered steps, with app and button names)", summary: "Keep a how-to for later, when the user says to remember how something is done", risky: false),
         Spec(name: "new_folder", args: "name, folder (where; default desktop)", summary: "Make a folder", risky: false),
         Spec(name: "rename_file", args: "name, new_name, folder (optional)", summary: "Rename a file or folder", risky: false),
         Spec(name: "move_file", args: "name, to (folder), folder (where it is now, optional)", summary: "Move a file or folder", risky: false),
@@ -135,7 +151,7 @@ public enum ActionCatalog {
         Spec(name: "trash_file", args: "name, folder (optional)", summary: "Move a file or folder to the Trash", risky: true),
         Spec(name: "show_file", args: "name, folder (optional)", summary: "Show a file in Finder", risky: false),
         Spec(name: "list_folder", args: "folder", summary: "Say what's in a folder", risky: false),
-        Spec(name: "undo_files", args: "", summary: "Undo the last file rename, move, copy or new folder", risky: false),
+        Spec(name: "undo_files", args: "", summary: "Undo the last change to a file: edit, rename, move, copy, new file or folder", risky: false),
         Spec(name: "empty_trash", args: "", summary: "Empty the Trash", risky: true),
         Spec(name: "restart", args: "", summary: "Restart the Mac", risky: true),
         Spec(name: "shut_down", args: "", summary: "Shut down the Mac", risky: true),
@@ -164,9 +180,37 @@ public enum ActionCatalog {
 /// Understands everyday requests instantly, on the Mac, with no AI ("turn it down", "open Safari",
 /// "put Notes on the left", "timer for 10 minutes"). Anything it doesn't recognise goes to Claude.
 public enum QuickIntent {
+    private static func groups(_ pattern: String, _ s: String) -> [String]? {
+        guard let re = try? NSRegularExpression(pattern: "^" + pattern + "$", options: .caseInsensitive),
+              let m = re.firstMatch(in: s, range: NSRange(location: 0, length: (s as NSString).length)) else { return nil }
+        return (1..<m.numberOfRanges).map { m.range(at: $0).location == NSNotFound ? "" : (s as NSString).substring(with: m.range(at: $0)) }
+    }
+
+    /// "Remind me to stretch in 10 minutes", "use Folio for notes".
+    private static func reminderOrApp(_ raw: String) -> AssistantPlan? {
+        let s = raw.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".!?")))
+        let amount = "in (an?|half an|\\d+) (second|minute|min|hour)s?"
+        var what: String?, n = "", unit = ""
+        if let g = groups("remind me " + amount + " (?:to |about |that )?(.+)", s) { (n, unit, what) = (g[0], g[1], g[2]) }
+        else if let g = groups("remind me (?:to |about |that )?(.+) " + amount, s) { (what, n, unit) = (g[0], g[1], g[2]) }
+        if let what, !what.isEmpty {
+            let count = n.lowercased() == "half an" ? 0.5 : Double(n) ?? 1
+            let secs = Int(count * (unit.lowercased().hasPrefix("s") ? 1 : unit.lowercased().hasPrefix("h") ? 3600 : 60))
+            return AssistantPlan(say: "", actions: [.init("remind", ["text": what.prefix(1).uppercased() + what.dropFirst(), "in": "\(max(1, secs))"])])
+        }
+        if !s.lowercased().contains(" and "), let g = groups("(?:always |please )*use (.+?) (?:for|as) (?:my |the )?(?:default )?(.+?)(?: instead of .+| from now on)?", s), let k = MyApps.kind(g[1]) {
+            return AssistantPlan(say: "", actions: [.init("set_app", ["kind": k.id, "app": g[0]])])
+        }
+        return nil
+    }
+
     public static func parse(_ raw: String) -> AssistantPlan? {
         let t = normalize(raw)
         guard !t.isEmpty else { return nil }
+        if let p = reminderOrApp(raw) { return p }
+        // These mention things like "volume" or "timer" without being about them.
+        let topics = ["remind me", "every ", "draw ", "show me how", "how do i", "how can i", "how to ", "quiz me", "write ", "explain ", "summarise", "summarize", "translate "]
+        if topics.contains(where: { t.hasPrefix($0) }) { return nil }
         // Requests that chain several things ("and then", "and open…") are left to Claude.
         if t.contains(" and ") || t.contains(" then ") || t.contains(" except ") { return nil }
 

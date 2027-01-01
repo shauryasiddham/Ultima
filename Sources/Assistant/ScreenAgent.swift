@@ -18,6 +18,8 @@ final class ScreenAgent {
     private var mind: ScreenMind?
     private var escape: Any?
     private(set) var isRunning = false
+    /// What the last task did, step by step, so "remember how to do that" has something to keep.
+    private(set) var lastSteps: [String] = []
 
     static let instructions = """
     You operate the user's Mac for them through Jarvis. Each turn you get the app in front as a list: lines like \
@@ -56,6 +58,7 @@ final class ScreenAgent {
         cancel()
         lock.lock(); run += 1; let me = run; lock.unlock()
         isRunning = true
+        lastSteps = []
         escape = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] e in
             if e.keyCode == 53, !ScreenHands.isOurs(e) { self?.cancel() }
         }
@@ -156,6 +159,8 @@ final class ScreenAgent {
                 case .declined: return .finished("Okay, I won't.")
                 case .stopped: return .stopped
                 }
+                let did = "\(step.verb) \(step["label"] ?? step["path"] ?? step["app"] ?? step["url"] ?? step["keys"] ?? step["text"] ?? "")\(failed ? " (didn't work)" : "")"
+                DispatchQueue.main.async { self.lastSteps = (self.lastSteps + [did]).suffix(60) }
                 log("  \(step.verb) \(step.args) -> \(report.split(separator: "\n").last ?? "")")
                 if failed { break }
             }
@@ -263,7 +268,7 @@ final class ScreenAgent {
             if let here = front?.bundleURL?.standardizedFileURL, browsers.contains(here) {
                 DispatchQueue.main.sync { NSWorkspace.shared.open([url], withApplicationAt: here, configuration: NSWorkspace.OpenConfiguration()) }
             } else {
-                DispatchQueue.main.sync { _ = NSWorkspace.shared.open(url) }
+                DispatchQueue.main.sync { Apps.browse(url) }
                 waitForFront(limit: 1.5) { $0.processIdentifier != front?.processIdentifier }
             }
             Thread.sleep(forTimeInterval: 1.2)
