@@ -56,6 +56,32 @@ public enum ScreenText {
     }
 }
 
+extension ScreenText {
+    /// The start of a long text, or only the lines mentioning what's asked about (with the line after each).
+    public static func passages(_ lines: [String], about: String?, limit: Int = 8000) -> String {
+        var pick = lines
+        if let about {
+            let words = about.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { $0.count > 2 }
+            func hits(_ l: String) -> Int { let t = l.lowercased(); return words.filter { t.contains($0) }.count }
+            let scores = lines.map(hits)
+            let best = scores.max() ?? 0
+            if best > 0 {
+                // Lines with the most of the words first, kept in page order.
+                let need = max(1, best - 1)
+                let keep = Set(scores.indices.filter { scores[$0] >= need }.flatMap { [$0, $0 + 1] })
+                pick = lines.indices.filter { keep.contains($0) }.map { lines[$0] }
+            } else { pick = ["(nothing mentions that; here's the start)"] + lines }
+        }
+        var out = ""
+        for l in pick {
+            let t = l.count > 900 ? String(l.prefix(900)) + "…" : l
+            if out.count + t.count > limit { out += "(more not shown)"; break }
+            out += t + "\n"
+        }
+        return out
+    }
+}
+
 /// One thing to do on screen.
 public struct ScreenStep: Equatable, Sendable {
     public var verb: String
@@ -199,6 +225,7 @@ public enum ScreenSafety {
 public struct KeyChord: Equatable, Sendable {
     public var modifiers: Set<String>
     public var key: String
+    public init(modifiers: Set<String>, key: String) { self.modifiers = modifiers; self.key = key }
 
     static let aliases = ["command": "cmd", "⌘": "cmd", "meta": "cmd", "option": "alt", "opt": "alt", "⌥": "alt", "control": "ctrl", "⌃": "ctrl", "⇧": "shift",
                           "enter": "return", "esc": "escape", "backspace": "delete", "del": "delete", "arrowup": "up", "arrowdown": "down",

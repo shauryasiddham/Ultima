@@ -35,7 +35,7 @@ final class Executor {
             guard !text.isEmpty else { done(.failure(.init("What should the message say?", tryApple: false))); return }
             Messaging.find(a["to"] ?? "", .phone, allowPrompts: allowPrompts) { r in
                 done(r.map { p in
-                    let who = p.name == p.address ? p.name : "\(p.name) (\(p.address))"
+                    let who = p.name.filter(\.isNumber) == p.address.filter(\.isNumber) || p.name == p.address ? p.name : "\(p.name) (\(p.address))"
                     return ("Text \(who): “\(text)”?", AssistantAction("send_message", ["name": p.name, "address": p.address, "text": text]))
                 })
             }

@@ -186,7 +186,7 @@ public struct JarvisLogo: View {
             return CGPoint(x: r * CGFloat(cos(a)), y: r * CGFloat(sin(a)))
         }
         let inner = r * (0.46 + 0.16 * level)
-        let shade: [Double] = [1, 0.78, 0.5, 0.36, 0.55, 0.85]
+        let shade: [Double] = [1, 0.85, 0.68, 0.56, 0.7, 0.92]
         let lead = Int(t * 10) % 6
         for n in 0..<6 {
             var p = Path()

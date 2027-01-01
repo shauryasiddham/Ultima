@@ -99,7 +99,7 @@ struct JarvisPane: View {
             } header: {
                 Text("Brain")
             } footer: {
-                FormNote("Everyday requests (volume, brightness, apps, windows, timers, music, Wi‑Fi…) run instantly on this Mac. Anything else goes to Claude using your Claude subscription, no API keys. For jobs inside an app or website, the buttons and text of the app in front (and sometimes a picture of its window) go to Claude while it works. Press Esc or your talk key to stop it. Jarvis always asks before sending, deleting, buying, submitting or running Terminal commands, never types passwords, and never touches Photos Taken. Fast answers in about 3 seconds; Smartest takes a little longer.")
+                FormNote("Everyday requests (volume, brightness, apps, windows, timers, music, Wi‑Fi…) run instantly on this Mac. Anything else goes to Claude using your Claude subscription, no API keys. For jobs inside an app or website, the buttons and text of the app in front (and sometimes a picture of its window) go to Claude while it works. Press Esc or your talk key to stop it. Jarvis always asks before sending, deleting, buying, submitting or running Terminal commands, never types passwords, and never touches Photos Taken. Fast answers in about 3 seconds; Smartest takes a little longer, and is always used for jobs inside apps.")
             }
 
             Section("Voice") {

@@ -59,6 +59,12 @@ final class ScreenControlTests: XCTestCase {
         XCTAssertTrue(never(ScreenSafety.check(ScreenStep("open_url", ["url": "file:///etc"]), at: place())))
     }
 
+    func testPassages() {
+        let page = ["Intro", "The tower was designed by Sauvestre.", "It opened in 1889.", "Food and tickets"]
+        XCTAssertEqual(ScreenText.passages(page, about: "designed by"), "The tower was designed by Sauvestre.\nIt opened in 1889.\n")
+        XCTAssertEqual(ScreenText.passages(page, about: nil, limit: 8), "Intro\n(more not shown)")
+    }
+
     func testKeys() {
         XCTAssertEqual(KeyChord.parse("Cmd + Shift + N"), KeyChord(modifiers: ["cmd", "shift"], key: "n"))
         XCTAssertEqual(KeyChord.parse("enter")?.code, 36)

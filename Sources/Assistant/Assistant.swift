@@ -58,7 +58,13 @@ public final class Assistant: ObservableObject {
             self.model.setAssistant(.init(phase: .listening, transcript: text))
         }
         listener.onLevel = { [weak model] level in model?.voice.push(level) }
-        model.assistantAnswer = { [weak self] yes in self?.resolvePending(yes) }
+        model.assistantAnswer = { [weak self] yes in
+            // Source process 0 is a real mouse or trackpad; anything else is a program clicking.
+            let e = NSApp.currentEvent
+            let from = e?.cgEvent?.getIntegerValueField(.eventSourceUnixProcessID) ?? -1
+            self?.agent.log("button clicked: \(yes ? "Do it" : "Cancel") (event \(e.map { "\($0.type.rawValue)" } ?? "none"), from process \(from), ours \(e.map(ScreenHands.isOurs) ?? false))")
+            self?.resolvePending(yes)
+        }
         model.actions.toggleAssistant = { [weak self] in self?.toggleListening() }
         model.actions.assistantHint = { [weak self] in
             guard let self else { return "" }
@@ -247,6 +253,7 @@ public final class Assistant: ObservableObject {
     /// Shows a "Should I?" in the island.
     private func ask(_ question: String, heard: String, chips: [String], answer: @escaping (Bool) -> Void) {
         pending = answer
+        agent.log("asking: \(question)")
         Haptics.tick()
         model.setAssistant(.init(phase: .confirm, transcript: heard, reply: question, done: chips))
         if speakReplies { speaker.say(Self.spoken(question)) }
@@ -286,9 +293,10 @@ public final class Assistant: ObservableObject {
         let rest = actions.dropFirst()
         busy = true
 
-        func finish(_ o: Executor.Outcome) {
+        func finish(_ o: Executor.Outcome, confirmed: Bool = false) {
             guard job == me else { return }
             var p = p
+            if confirmed { p.say = "" }
             if let c = o.chip, !o.failed { p.chips.append(c) }
             if let s = o.say {
                 // The planned reply assumed it would work.
@@ -315,12 +323,13 @@ public final class Assistant: ObservableObject {
                             return
                         }
                         self.working(p.heard, "")
-                        self.executor.perform(action, done: finish)
+                        // The reply was written before you were asked; what was done says it better now.
+                        self.executor.perform(action) { o in finish(o, confirmed: true) }
                     }
                 }
             }
         } else {
-            executor.perform(a, done: finish)
+            executor.perform(a) { finish($0) }
         }
     }
 
@@ -348,8 +357,9 @@ public final class Assistant: ObservableObject {
                 answer(yes)
             }
         }
-        let name = brain.model.rawValue
-        agent.start(task, makeMind: { ClaudeSession(model: name, system: ScreenAgent.instructions) }) { [weak self] ending in
+        // The smarter model is as quick per step here and makes far fewer slips (measured), so it always does this part.
+        let goal = task == p.heard ? task : "\(task)\nThe user's own words: \(p.heard)"
+        agent.start(goal, makeMind: { ClaudeSession(model: Brain.Model.sonnet.rawValue, system: ScreenAgent.instructions) }) { [weak self] ending in
             guard let self, self.job == me else { return }
             switch ending {
             case .finished(let say): done(.init(say: say))
@@ -384,7 +394,7 @@ public final class Assistant: ObservableObject {
         hideWork?.cancel()
         let w = DispatchWorkItem { [weak self] in
             guard let self, !self.listening else { return }
-            if self.pending != nil { self.resolvePending(false); return }
+            if self.pending != nil { self.agent.log("no answer, so no"); self.resolvePending(false); return }
             guard !self.busy else { return }
             self.model.setAssistant(nil)
         }

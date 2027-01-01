@@ -46,7 +46,7 @@ final class ScreenReader {
         guard let app = Self.frontApp() else { return nil }
         var snap = scan(app)
         // Web browsers and web-based apps only describe their buttons once asked to.
-        if snap.clickableCount < 14, !(app.bundleIdentifier ?? "").hasPrefix("com.apple."), woken[app.processIdentifier] == nil {
+        if snap.clickableCount < 14, !snap.windowFrame.isEmpty, !(app.bundleIdentifier ?? "").hasPrefix("com.apple."), woken[app.processIdentifier] == nil {
             let el = AXUIElementCreateApplication(app.processIdentifier)
             let gentle = AXUIElementSetAttributeValue(el, "AXManualAccessibility" as CFString, kCFBooleanTrue) == .success
             if !gentle { AXUIElementSetAttributeValue(el, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue) }
@@ -57,6 +57,44 @@ final class ScreenReader {
             }
         }
         return snap
+    }
+
+    /// Every line of text in the front window, including what's scrolled out of view.
+    func readAll() -> [String]? {
+        guard let app = Self.frontApp() else { return nil }
+        let root = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(root, 1.0)
+        guard let window = Self.element(root, kAXFocusedWindowAttribute) ?? Self.element(root, kAXMainWindowAttribute) else { return nil }
+        let document = Self.string(window, kAXDocumentAttribute).removingPercentEncoding ?? ""
+        guard !ScreenSafety.isProtected(Self.string(window, kAXTitleAttribute)), !ScreenSafety.isProtected(document) else { return nil }
+        var lines: [String] = [], line = ""
+        var size = 0
+        let deadline = Date().addingTimeInterval(4)
+        func flush() {
+            let t = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !t.isEmpty, !ScreenSafety.isProtected(t) { lines.append(t); size += t.count }
+            line = ""
+        }
+        func walk(_ el: AXUIElement, _ depth: Int) {
+            guard depth < 70, size < 400_000, Date() < deadline else { return }
+            let role = Self.string(el, kAXRoleAttribute)
+            switch role {
+            case "AXStaticText": line += Self.string(el, kAXValueAttribute)
+            case "AXTextArea", "AXTextField":
+                guard Self.string(el, kAXSubroleAttribute) != "AXSecureTextField" else { return }
+                flush(); line = Self.string(el, kAXValueAttribute); flush()
+            case "AXMenuBar", "AXToolbar", "AXImage": return
+            default:
+                // Links and styled words sit inside a sentence; anything else starts a new line.
+                let inline = role == "AXLink"
+                if !inline { flush() }
+                for c in Self.children(el) { walk(c, depth + 1) }
+                if !inline { flush() }
+            }
+        }
+        walk(window, 0)
+        flush()
+        return lines
     }
 
     /// Turns the extra descriptions off again (they make some apps animate windows oddly).

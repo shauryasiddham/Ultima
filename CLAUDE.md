@@ -71,6 +71,10 @@ only ever ask them to copy-paste a command or click something specific.
       new dev flag `--stress N --phases island,hud,hudsame,hudgap,toast,commandbar,cbshow,cbquery` (logs phys_footprint; command
       bar plateaus ~110 MB = caches, not a leak). Also off the main thread now: `shortcuts list` (cached, warmed when Jarvis
       starts listening) and Toggle Hidden Files. Still on main: Jarvis's file search (mdfind) inside Executor.run.
+- [x] 1.8.0 (published) Jarvis can use any app (`use_mac`), file/message/email actions, Claude sign-in button, three logos
+      (`jarvisLogo` = reactor|bars|hexagon). Verified on the Mac: Calculator and Safari tasks through Claude, folder create + rename,
+      delete question (no answer = no; file kept), text question shown. NOT verified: really sending a text, writing an email,
+      Esc / talk key stopping a task, the Sign In button, window pictures (Screen Recording), speech.
 - [x] 1.4.2 (published) Island panel level = statusBar + 2: macOS 26's MenuBarAgent is also at layer 25 and ordered in
       front, so in full-screen apps the sliding menu bar hid the island (found with `--fullscreen-test`, which toggles a
       test window in/out of full screen and logs `IslandController.debugState()`: windows above the island, occlusion).
@@ -88,7 +92,7 @@ The cloud session is Linux and cannot build macOS apps. Builds run on the user's
   the self-signed "Ultima Local Signing" cert. Designated requirement = identifier + cert leaf hash, stable.
 - Dev launch flags (Sources/Ultima/DevHooks.swift): `--show-command-bar --query "x" --move N --show-settings
   --show-onboarding --onboarding-step N --settings-pane "Command Bar" --island-demo --expand-island --ask "q" --wait N
-  --fan-test --autoquit-test BUNDLE_ID --island-page home|controls|apps|camera --hud volume|brightness|keyboard|mic
+  --fan-test --screen-test FILE|read --autoquit-test BUNDLE_ID --island-page home|controls|apps|camera --hud volume|brightness|keyboard|mic
   --device-demo --cleaning-demo --fullscreen-test --hud-fullscreen-test DIR|none --assistant "request" --assistant-demo listening|thinking|answer|confirm --enter --page-test DIR --mic-test --snapshot DIR`.
   `--assistant` really runs the request (use harmless ones). `--cleaning-demo` only draws the banner; it never blocks the keyboard. Any dev flag skips onboarding and the Downloads watcher (no prompts). Snapshots render Ultima's own windows to PNG (no Screen Recording needed;
   vibrancy doesn't render in them). The remote session cannot run `screencapture`.
@@ -97,6 +101,8 @@ The cloud session is Linux and cannot build macOS apps. Builds run on the user's
 The cloud checkout is the primary copy and the only one that pushes to GitHub. In practice, edit and
 build on the Mac copy, then mirror the same edits into the cloud copy and confirm both are identical with
 `git ls-files -co --exclude-standard | sort | xargs shasum | shasum` on each side before committing here.
+Quick sync cloud → Mac: push the dev branch, then on the Mac
+`git fetch https://github.com/shauryasiddham/Ultima.git BRANCH && git checkout FETCH_HEAD -- .` (doesn't remove deleted files).
 The Mac copy's local git (branch `work`) only records sync points; never push from it.
 The Mac refuses remote access to `security`, ~/.ssh and saved logins: ask the user to run such steps.
 
@@ -171,6 +177,12 @@ No .xcodeproj: Package.swift is the project. Don't add SwiftPM *resources* to ta
   scripts; skips "Photos Taken"), Assistant (coordinator). Pure parts in UltimaCore/Assistant.swift: QuickIntent
   (instant local commands; anything with "and/then/except" goes to Claude), ActionCatalog (risky ones confirm),
   AssistantPlan decoding, WidgetLayout. Command bar Tab sends typed text to Jarvis when it's on.
+- `Assistant` using apps: ScreenAgent (loop: read screen → Claude replies with JSON steps → do them; max 30 rounds, Esc stops),
+  ScreenReader (AX list of the front app; `readAll` for whole pages; picture only when asked), ScreenHands (tagged synthetic
+  events), ClaudeCLI (`ClaudeSession` = one stream-json process per task, always Sonnet: Haiku misclicked; `ClaudeAccount` =
+  sign-in state; API-key env vars are stripped), FileWork, Messaging. Rules live in code, not the prompt: UltimaCore/ScreenControl.swift
+  `ScreenSafety` (go/ask/never), `FileRules`. Steps carry id + label; a mismatch trusts the label. Every question goes
+  through `Assistant.ask`; silence counts as no. `--assistant` logs each step to stderr.
 - `Ultima` (app): AppDelegate wiring (no status item since 1.2; reopening the app shows Settings; Ultima's own actions
   are AppCommands in the command bar), Preferences, Settings window (nine panes: General, Command Bar, Island,
   Controls, Jarvis, Fans, Auto-Quit, AI, Updates; FeaturePanes.swift, ControlsPane.swift), Onboarding (four steps).
