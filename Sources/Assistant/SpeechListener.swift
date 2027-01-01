@@ -1,6 +1,7 @@
 import AVFoundation
 import Speech
 import ObjCSafety
+import UltimaCore
 
 /// Listens while you hold the talk key and hands the sound to Apple's dictation (see Dictation.swift), which runs
 /// on this Mac when it can. Reports a live transcript and the microphone level.
@@ -19,7 +20,7 @@ final class SpeechListener {
     /// People let go while still finishing the last word.
     static let tail: TimeInterval = 0.35
     private var latest = ""
-    private var finished: ((String) -> Void)?
+    private var finished: ((DictationText.Heard) -> Void)?
     private var finishWork: DispatchWorkItem?
     private var tapped = false
     private(set) var isListening = false
@@ -93,8 +94,8 @@ final class SpeechListener {
     }
 
     /// Stops listening a moment after the key is released and hands back the final text.
-    func finish(_ done: @escaping (String) -> Void) {
-        guard isListening else { done(latest); return }
+    func finish(_ done: @escaping (DictationText.Heard) -> Void) {
+        guard isListening else { done(.init(text: latest)); return }
         isListening = false
         finished = done
         let w = DispatchWorkItem { [weak self] in
@@ -119,9 +120,9 @@ final class SpeechListener {
         finishWork?.cancel()
         guard let f = finished else { return }
         finished = nil
-        let text = latest
+        let heard = DictationText.choose(latest, dictation?.second ?? "")
         stopEverything()
-        f(text)
+        f(heard)
     }
 
     private func stopAudio() {

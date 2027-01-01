@@ -199,29 +199,6 @@ public final class Assistant: ObservableObject {
         run(0)
     }
 
-    /// Test launches: says a sentence through the speakers and logs what Jarvis heard through the microphone. The sound
-    /// starts right as listening does and the "key" is let go on the last word, like a real hurried request.
-    public func testHearing(_ sentence: String, log: @escaping (String) -> Void, done: @escaping () -> Void) {
-        guard SpeechListener.hasAccess else { log("no microphone/speech access; skipped"); done(); return }
-        prepareDictation { [weak self] in
-            guard let self else { return }
-            do { try self.listener.start() } catch { log("couldn't listen: \(error.localizedDescription)"); done(); return }
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: "/usr/bin/say")
-            p.arguments = ["-v", "Samantha", sentence]
-            p.terminationHandler = { _ in
-                DispatchQueue.main.async {
-                    let t = Date()
-                    self.listener.finish { text in
-                        log("said:  \(sentence)\nheard: \(text) (\(Int(Date().timeIntervalSince(t) * 1000)) ms after letting go)")
-                        done()
-                    }
-                }
-            }
-            try? p.run()
-        }
-    }
-
     /// Test launches: runs every recording in a folder through the older and the newer dictation and logs both.
     public func testDictation(_ dir: String, log: @escaping (String) -> Void, done: @escaping () -> Void) {
         prepareDictation { [weak self] in
@@ -247,7 +224,8 @@ public final class Assistant: ObservableObject {
                         let end = {
                             guard !over else { return }
                             over = true
-                            log("\(name) \(new ? "new" : "old") \(Int(Date().timeIntervalSince(t) * 1000)) ms: \(text)")
+                            let h = DictationText.choose(text, d.second)
+                            log("\(name) \(new ? "new" : "old") \(Int(Date().timeIntervalSince(t) * 1000)) ms: \(h.text)" + (h.other.map { "   | \($0)\(h.unsure ? " (unsure)" : "")" } ?? ""))
                             d.cancel()
                             next()
                         }
@@ -268,9 +246,9 @@ public final class Assistant: ObservableObject {
         guard listening else { return }
         listening = false
         model.setAssistant(.init(phase: .thinking, transcript: listenerTranscript))
-        listener.finish { [weak self] text in
+        listener.finish { [weak self] heard in
             self?.model.voice.reset()
-            self?.handle(text, spoken: true)
+            self?.handle(heard.text, spoken: true, heard: heard)
         }
     }
 
@@ -335,7 +313,7 @@ public final class Assistant: ObservableObject {
         handle(text, spoken: spoken)
     }
 
-    private func handle(_ raw: String, spoken: Bool) {
+    private func handle(_ raw: String, spoken: Bool, heard: DictationText.Heard? = nil) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else {
             showAnswer(heard: "", say: "I didn't catch that.", done: [], speak: false, hideAfter: 1.8)
@@ -354,7 +332,7 @@ public final class Assistant: ObservableObject {
         }
         // An app nobody has heard of was probably misheard: Claude can work out which one was meant.
         let misheard = { (p: AssistantPlan) in spoken && p.actions.contains { a in a["app"].map { Apps.find($0) == nil } ?? false } }
-        if let plan = QuickIntent.parse(text), !misheard(plan) {
+        if let plan = QuickIntent.parse(text), !misheard(plan), heard?.unsure != true {
             carryOut(plan, heard: text)
             return
         }
@@ -363,7 +341,7 @@ public final class Assistant: ObservableObject {
         model.setAssistant(.init(phase: .thinking, transcript: text))
         let front = NSWorkspace.shared.frontmostApplication?.localizedName
         let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.compactMap(\.localizedName)
-        let ctx = Brain.Context(frontApp: front, runningApps: apps, facts: memory.facts, recent: memory.recent, extra: spoken ? Self.spokenNote : "")
+        let ctx = Brain.Context(frontApp: front, runningApps: apps, facts: memory.facts, recent: memory.recent, extra: spoken ? Self.spokenNote(heard?.other) : "")
         let me = job
         brain.think(text, context: ctx) { [weak self] result in
             guard let self, self.job == me else { return }
@@ -376,8 +354,8 @@ public final class Assistant: ObservableObject {
     }
 
     /// Dictation gets unusual names wrong in ways that are easy to put right with a list to hand.
-    private static var spokenNote: String {
-        """
+    private static func spokenNote(_ other: String?) -> String {
+        (other.map { "A second recogniser heard: “\($0)”. Combine the two into what was most likely said.\n" } ?? "") + """
         This request was spoken and turned into text, so a word may be misheard. If something doesn't fit, take the \
         similar-sounding word that does (especially app and people's names) and act on that. For a text, email or file name, \
         fix only obvious mishearings.

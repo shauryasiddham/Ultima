@@ -27,7 +27,6 @@ import Assistant
 ///                                replies (no Claude; anything that would ask first is answered "no")
 ///   --spoken                     with --assistant: treat the request as dictated (words may be misheard)
 ///   --dictation-test DIR         run the recordings (.caf) in a folder through the old and new dictation, log both, quit
-///   --hear-test TEXT             say TEXT aloud through the speakers, log what Jarvis hears through the mic, quit
 ///   --type-test TEXT             open Jarvis's text box, type TEXT into it, log who has the keyboard, then send it
 ///   --fan-test                   run the supervised fan-control test and print the result
 ///   --autoquit-test BUNDLE_ID    pretend an hour passed and run that one app's auto-quit rule
@@ -37,7 +36,7 @@ import Assistant
 enum DevHooks {
     static let args = ProcessInfo.processInfo.arguments
     static var isActive: Bool {
-        args.contains { $0.hasPrefix("--show-") || ["--snapshot", "--island-demo", "--expand-island", "--ask", "--fan-test", "--autoquit-test", "--hud", "--device-demo", "--cleaning-demo", "--island-page", "--assistant", "--assistant-demo", "--fullscreen-test", "--hud-fullscreen-test", "--page-test", "--mic-test", "--stress", "--screen-test", "--dictation-test", "--type-test", "--hear-test"].contains($0) }
+        args.contains { $0.hasPrefix("--show-") || ["--snapshot", "--island-demo", "--expand-island", "--ask", "--fan-test", "--autoquit-test", "--hud", "--device-demo", "--cleaning-demo", "--island-page", "--assistant", "--assistant-demo", "--fullscreen-test", "--hud-fullscreen-test", "--page-test", "--mic-test", "--stress", "--screen-test", "--dictation-test", "--type-test"].contains($0) }
     }
 
     static func value(_ flag: String) -> String? {
@@ -143,9 +142,6 @@ enum DevHooks {
         let note: (String) -> Void = { FileHandle.standardError.write(($0 + "\n").data(using: .utf8)!) }
         if let dir = value("--dictation-test") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { app.jarvis.testDictation(dir, log: note) { NSApp.terminate(nil) } }
-        }
-        if let text = value("--hear-test") {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { app.jarvis.testHearing(text, log: note) { NSApp.terminate(nil) } }
         }
         if let text = value("--type-test") {
             let steps: [(Double, String, () -> Void)] = [

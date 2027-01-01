@@ -11,6 +11,8 @@ import UltimaCore
 protocol Dictation: AnyObject {
     /// The whole transcript so far, on the main thread.
     var onText: (String) -> Void { get set }
+    /// A second opinion on the same speech, if there is one. Read it after `finish`.
+    var second: String { get }
     /// Called on the audio thread.
     func append(_ buffer: AVAudioPCMBuffer)
     /// No more sound is coming: calls back once, on the main thread, when the text is settled.
@@ -57,7 +59,7 @@ enum Vocabulary {
 @available(macOS 26.0, *)
 final class ModernDictation: Dictation {
     /// What's needed to start at once; worked out ahead of time because finding it (or downloading it) takes a while.
-    struct Setup { let locale: Locale; let format: AVAudioFormat }
+    struct Setup { let locale: Locale; let helper: Locale?; let format: AVAudioFormat }
     private(set) static var ready: Setup?
     private static var preparing: String?
 
@@ -73,8 +75,16 @@ final class ModernDictation: Dictation {
                 let t = transcriber(locale)
                 do {
                     if let r = try await AssetInventory.assetInstallationRequest(supporting: [t]) { try await r.downloadAndInstall() }
-                    if let f = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [t]) { setup = Setup(locale: locale, format: f) }
+                    if let f = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [t]) { setup = Setup(locale: locale, helper: nil, format: f) }
                 } catch {}
+                // The second listener is a bonus: without it the first works alone.
+                if setup != nil, SpeechTranscriber.isAvailable, let l = await SpeechTranscriber.supportedLocale(equivalentTo: locale) {
+                    let both: [any SpeechModule] = [t, helper(l)]
+                    do {
+                        if let r = try await AssetInventory.assetInstallationRequest(supporting: both) { try await r.downloadAndInstall() }
+                        if let f = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: both) { setup = Setup(locale: locale, helper: l, format: f) }
+                    } catch {}
+                }
             }
             let result = setup
             await MainActor.run {
@@ -96,7 +106,13 @@ final class ModernDictation: Dictation {
                              reportingOptions: [.volatileResults], attributeOptions: [])
     }
 
+    private static func helper(_ l: Locale) -> SpeechTranscriber {
+        SpeechTranscriber(locale: l, transcriptionOptions: [], reportingOptions: [], attributeOptions: [])
+    }
+
     var onText: (String) -> Void = { _ in }
+    var second: String { other.text }
+    private var other = DictationText()
     private let format: AVAudioFormat
     private let input: AsyncStream<AnalyzerInput>.Continuation
     private let analyzer: SpeechAnalyzer
@@ -109,7 +125,8 @@ final class ModernDictation: Dictation {
     init(_ setup: Setup, words: [String]) {
         format = setup.format
         let t = Self.transcriber(setup.locale)
-        let a = SpeechAnalyzer(modules: [t])
+        let h = setup.helper.map(Self.helper)
+        let a = SpeechAnalyzer(modules: h.map { [t, $0] } ?? [t])
         analyzer = a
         let (stream, continuation) = AsyncStream<AnalyzerInput>.makeStream()
         input = continuation   // sound waits here until the engine is running, so the first word isn't lost
@@ -119,6 +136,15 @@ final class ModernDictation: Dictation {
                 context.contextualStrings[.general] = words
                 try await a.setContext(context)
                 try await a.start(inputSequence: stream)
+                let helping = Task { [weak self] in
+                    guard let h else { return }
+                    do {
+                        for try await r in h.results where r.isFinal {
+                            let piece = String(r.text.characters)
+                            await MainActor.run { self?.other.add(piece, final: true) }
+                        }
+                    } catch {}
+                }
                 for try await r in t.results {
                     let piece = String(r.text.characters), final = r.isFinal
                     await MainActor.run {
@@ -127,6 +153,7 @@ final class ModernDictation: Dictation {
                         self.onText(self.text.text)
                     }
                 }
+                await helping.value
             } catch {}
             await MainActor.run { self?.end() }
         }
@@ -178,6 +205,7 @@ final class ModernDictation: Dictation {
 /// The older recogniser, for macOS 14 and 15 and for languages the newer one doesn't have.
 final class ClassicDictation: Dictation {
     var onText: (String) -> Void = { _ in }
+    let second = ""
     private let request = SFSpeechAudioBufferRecognitionRequest()
     private var task: SFSpeechRecognitionTask?
     private let recognizer: SFSpeechRecognizer
