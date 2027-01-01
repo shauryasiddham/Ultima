@@ -40,7 +40,7 @@ struct JarvisPane: View {
                 .disabled(!jarvis.enabled)
             } footer: {
                 FormNote(jarvis.talkKey == .off
-                    ? "Click the waveform in the island, run “Talk to Jarvis” in the command bar, or click Type to write instead."
+                    ? "Click the microphone in the island, run “Talk to Jarvis” in the command bar, or click the text box there to type instead."
                     : "Hold \(jarvis.talkKey.short), speak, and let go. A quick tap does nothing, so the key still works normally. Tap it twice quickly to type instead: Return sends, Esc closes.")
             }
 

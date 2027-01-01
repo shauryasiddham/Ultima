@@ -465,30 +465,38 @@ struct IslandView: View {
         .islandCard()
     }
 
+    /// A text box to click into, and a microphone to talk instead.
     private var assistantWidget: some View {
-        Button { model.actions.toggleAssistant() } label: {
-            HStack(spacing: 12) {
-                JarvisLogo(style: appearance.jarvisLogo, voice: model.voice, phase: .answer, colors: [appearance.startColor, appearance.endColor])
-                    .frame(width: 30, height: 30)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Ask Jarvis").font(.system(size: 13, weight: .semibold))
-                    Text(model.actions.assistantHint()).font(.system(size: 11)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "mic.fill").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white.opacity(0.8))
+        HStack(spacing: 10) {
+            JarvisLogo(style: appearance.jarvisLogo, voice: model.voice, phase: .answer, colors: [appearance.startColor, appearance.endColor])
+                .frame(width: 30, height: 30)
+            Button { model.actions.typeToAssistant() } label: {
+                Text("Ask Jarvis…")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.55))
+                    .lineLimit(1)
+                    .padding(.horizontal, 13)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(height: 34)
+                    .background(Capsule().fill(.white.opacity(0.08)))
+                    .overlay(Capsule().strokeBorder(.white.opacity(0.12), lineWidth: 1))
+                    .contentShape(Capsule())
             }
-            .padding(.leading, 14)
-            .padding(.trailing, 86)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .islandCard()
-            .contentShape(Rectangle())
+            .buttonStyle(IslandPressStyle())
+            .help("Type to Jarvis")
+            Button { model.actions.toggleAssistant() } label: {
+                Image(systemName: "mic.fill").font(.system(size: 14, weight: .semibold))
+                    .frame(width: 34, height: 34)
+                    .background(Circle().fill(appearance.gradient))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(IslandPressStyle())
+            .help(model.actions.assistantHint())
+            .accessibilityLabel("Talk to Jarvis")
         }
-        .buttonStyle(IslandPressStyle())
-        .overlay(alignment: .trailing) {
-            Button { model.actions.typeToAssistant() } label: { Label("Type", systemImage: "keyboard").lineLimit(1).fixedSize() }
-                .buttonStyle(IslandButtonStyle())
-                .padding(.trailing, 10)
-        }
+        .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .islandCard()
     }
 
     private var header: some View {
