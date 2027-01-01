@@ -199,6 +199,29 @@ public final class Assistant: ObservableObject {
         run(0)
     }
 
+    /// Test launches: says a sentence through the speakers and logs what Jarvis heard through the microphone. The sound
+    /// starts right as listening does and the "key" is let go on the last word, like a real hurried request.
+    public func testHearing(_ sentence: String, log: @escaping (String) -> Void, done: @escaping () -> Void) {
+        guard SpeechListener.hasAccess else { log("no microphone/speech access; skipped"); done(); return }
+        prepareDictation { [weak self] in
+            guard let self else { return }
+            do { try self.listener.start() } catch { log("couldn't listen: \(error.localizedDescription)"); done(); return }
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/say")
+            p.arguments = ["-v", "Samantha", sentence]
+            p.terminationHandler = { _ in
+                DispatchQueue.main.async {
+                    let t = Date()
+                    self.listener.finish { text in
+                        log("said:  \(sentence)\nheard: \(text) (\(Int(Date().timeIntervalSince(t) * 1000)) ms after letting go)")
+                        done()
+                    }
+                }
+            }
+            try? p.run()
+        }
+    }
+
     /// Test launches: runs every recording in a folder through the older and the newer dictation and logs both.
     public func testDictation(_ dir: String, log: @escaping (String) -> Void, done: @escaping () -> Void) {
         prepareDictation { [weak self] in

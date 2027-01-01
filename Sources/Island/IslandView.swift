@@ -478,8 +478,7 @@ struct IslandView: View {
                     .padding(.horizontal, 13)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .frame(height: 34)
-                    .background(Capsule().fill(.white.opacity(0.08)))
-                    .overlay(Capsule().strokeBorder(.white.opacity(0.12), lineWidth: 1))
+                    .background(RoundedRectangle(cornerRadius: 17, style: .circular).fill(.white.opacity(0.1)))
                     .contentShape(Capsule())
             }
             .buttonStyle(IslandPressStyle())
