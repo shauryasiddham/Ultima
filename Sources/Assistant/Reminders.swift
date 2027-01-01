@@ -38,6 +38,7 @@ public final class Reminders: ObservableObject {
     }
 
     func add(_ r: Reminder) {
+        start()
         list = (list + [r]).sorted { ($0.next ?? .distantFuture) < ($1.next ?? .distantFuture) }
         save()
     }

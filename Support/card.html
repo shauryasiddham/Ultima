@@ -57,6 +57,7 @@ details{margin-top:8px;color:var(--ink2);font-size:12.5px}summary{cursor:default
 .src a{color:var(--ink);text-decoration:none;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.src a:hover{text-decoration:underline}
 .acts{display:flex;gap:8px}.acts button:first-child{background:var(--a);color:#fff}
 .draw svg{width:100%;height:auto}
+::-webkit-scrollbar{width:8px;height:8px}::-webkit-scrollbar-thumb{background:#444;border-radius:4px}::-webkit-scrollbar-track{background:transparent}
 .bad{color:var(--ink2)}
 </style></head>
 <body><div id="card"></div><div class="tip" id="tip"></div>
@@ -264,8 +265,11 @@ function flow(b,W){
     let lim=side;for(const n of r){n.x=Math.max(n.x,lim+n.w/2);lim=n.x+n.w/2+gap}lim=full-side;for(const n of [...r].reverse()){n.x=Math.min(n.x,lim-n.w/2);lim=n.x-n.w/2-gap}
   }
   let y=4;rows.forEach((r,i)=>{const h=Math.max(...r.map(n=>n.h)),lab=edges.some(e=>!e.back&&e.label&&by[e.from].r===i);for(const n of r)n.y=y+h/2;y+=h+(lab?50:36)});
-  const H=y-rows.at(-1).reduce((s,n)=>s,36)+4;let g="",labs="";
-  const tag=(t,x,yy)=>{const w=width(t,12)+10;x=Math.max(w/2,Math.min(full-w/2,x));labs+=`<rect x="${x-w/2}" y="${yy-10}" width="${w}" height="19" rx="6" fill="var(--bg)"/><text x="${x}" y="${yy+4}" font-size="12" text-anchor="middle" fill="var(--ink2)">${esc(t)}</text>`};
+  const H=y-rows.at(-1).reduce((s,n)=>s,36)+4;let g="",labs="";const tags=[];
+  const tag=(t,x,y)=>tags.push({t,x,y,w:width(t,12)+10});
+  // Two labels side by side: each moves away from the other until they no longer touch.
+  const place=()=>{for(let k=0;k<12;k++)for(const a of tags)for(const b of tags)if(a!==b&&a.x<=b.x&&Math.abs(a.y-b.y)<20){const d=(a.w+b.w)/2+4-(b.x-a.x);if(d>0){a.x-=d/2;b.x+=d/2}}
+    for(const {t,w,x:x0,y:yy} of tags){const x=Math.max(w/2,Math.min(full-w/2,x0));labs+=`<rect x="${x-w/2}" y="${yy-10}" width="${w}" height="19" rx="6" fill="var(--bg)"/><text x="${x}" y="${yy+4}" font-size="12" text-anchor="middle" fill="var(--ink2)">${esc(t)}</text>`}};
   for(const e of fwd){let d="";e.path.forEach((n,i)=>{if(!i)return;const p=e.path[i-1],y0=p.y+p.h/2,y1=n.y-n.h/2-(n.dummy?0:5),m=(y0+y1)/2;d+=(i===1?`M${p.x} ${y0}`:`L${p.x} ${y0}`)+`C${p.x} ${m} ${n.x} ${m} ${n.x} ${y1}`});
     g+=`<path d="${d}" fill="none" stroke="#6b6b6b" stroke-width="1.5" marker-end="url(#ar)"/>`;
     if(e.label){const p=e.path[0],n=e.path[1],y0=p.y+p.h/2,y1=n.y-n.h/2;tag(e.label,p.x+(n.x-p.x)*.5,(y0+y1)/2-2)}}
@@ -275,6 +279,7 @@ function flow(b,W){
     g+=n.kind==="decision"?`<path d="M${n.x} ${yy-4}L${n.x+n.w/2} ${n.y}L${n.x} ${yy+n.h+4}L${x} ${n.y}z" fill="var(--panel)" stroke="var(--s4)" stroke-width="1.5" stroke-linejoin="round"/>`
       :`<rect x="${x}" y="${yy}" width="${n.w}" height="${n.h}" rx="${end?n.h/2:10}" fill="${end?"var(--a)":"var(--panel)"}" stroke="${end?"none":"#4a4a4a"}"/>`;
     g+=lines(n.t,n.x,n.y-(n.t.length-1)*8.5+4.5,"middle",13,end?"#fff":"var(--ink)",end?600:400)}
+  place();
   return `<svg viewBox="0 0 ${full} ${H}" width="${Math.min(W,full)}" role="img"><defs><marker id="ar" viewBox="0 0 8 8" refX="5" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="#8a8a8a"/></marker></defs>${g}${labs}</svg>`;
 }
 
@@ -309,9 +314,9 @@ function model(b,el){
     const x=cv.getContext("2d");x.setTransform(dp,0,0,dp,0,0);x.clearRect(0,0,w,h);
     const k=Math.min(w,h*1.15)*.44/big,far=big*5,view=v=>{const s=Math.sin(ya),c=Math.cos(ya);let a=v[0]*c+v[2]*s,z=-v[0]*s+v[2]*c,sx=Math.sin(xa),cx=Math.cos(xa);return[a,v[1]*cx-z*sx,v[1]*sx+z*cx]},put=v=>{const q=far/(far-v[2]);return[w/2+v[0]*k*q,h/2-v[1]*k*q]};
     const list=[],tags=[];
-    for(const o of objs){const an=o.spin*(now-t0)*.001*(turn?1:0),s=Math.sin(an),c=Math.cos(an),at=[o.at[0]*c+o.at[2]*s,o.at[1],-o.at[0]*s+o.at[2]*c];let top=-9e9;
+    for(const o of objs){const an=o.spin*(now-t0)*.001*(turn?1:0),s=Math.sin(an),c=Math.cos(an),at=[o.at[0]*c+o.at[2]*s,o.at[1],-o.at[0]*s+o.at[2]*c];let top=-9e9,low=9e9;
       for(const f of o.f){const q=f.map(v=>view([v[0]+at[0],v[1]+at[1],v[2]+at[2]])),z=q.reduce((m,v)=>m+v[2],0)/q.length,sc=q.map(put);
-        for(const v of sc)top=Math.max(top,-v[1]);
+        for(const v of sc){top=Math.max(top,-v[1]);low=Math.min(low,-v[1])}
         if(o.line){list.push({z,sc,o,l:1,line:true});continue}
         const u=q[1].map((v,i)=>v-q[0][i]),e=q[q.length-1].map((v,i)=>v-q[0][i]),m=q[2].map((v,i)=>v-q[0][i]);
         let n=[u[1]*m[2]-u[2]*m[1],u[2]*m[0]-u[0]*m[2],u[0]*m[1]-u[1]*m[0]];if(Math.hypot(...n)<1e-9)n=[m[1]*e[2]-m[2]*e[1],m[2]*e[0]-m[0]*e[2],m[0]*e[1]-m[1]*e[0]];
@@ -320,13 +325,16 @@ function model(b,el){
         let sg=(n[0]*(mid[0]-ctr[0])+n[1]*(mid[1]-ctr[1])+n[2]*(mid[2]-ctr[2]))<0?-1:1;if(o.two)sg=n[2]<0?-1:1;
         n=n.map(v=>v/len*sg);if(!o.two&&o.a>=1&&n[2]<-.25&&o.p.shape!=="torus")continue;
         list.push({z,sc,o,l:Math.max(0,n[0]*-.4+n[1]*.6+n[2]*.7)})}
-      if(o.p.label){const v=put(view(at));tags.push({x:v[0],y:-top-8,t:String(o.p.label)})}}
+      if(o.p.label){const v=put(view(at));tags.push({x:v[0],y:v[1],up:-top-10,down:-low+14,t:String(o.p.label)})}}
     list.sort((p,q)=>p.z-q.z);
     for(const f of list){x.beginPath();f.sc.forEach((v,i)=>i?x.lineTo(...v):x.moveTo(...v));const g=.38+.72*f.l,c=f.o.c.map(v=>Math.min(255,v*g+(f.l>.9?(f.l-.9)*160:0))|0).join(",");x.globalAlpha=f.o.a;
       if(f.line){x.strokeStyle=`rgb(${f.o.c})`;x.lineWidth=Math.max(1,num(f.o.p.width||3));x.lineCap="round";x.stroke();continue}
       x.closePath();x.fillStyle=`rgb(${c})`;x.fill();if(f.o.a>=1){x.strokeStyle=x.fillStyle;x.lineWidth=.7;x.stroke()}}
     x.globalAlpha=1;x.font="600 12px -apple-system,system-ui,sans-serif";x.textAlign="center";const placed=[];
-    for(const t of tags.sort((p,q)=>p.y-q.y)){const tw=x.measureText(t.t).width+12;let yy=Math.max(14,t.y),xx=Math.max(tw/2+4,Math.min(w-tw/2-4,t.x));for(let n=0;n<12&&placed.some(p=>Math.abs(p[0]-xx)<(p[2]+tw)/2&&Math.abs(p[1]-yy)<19);n++)yy+=19;placed.push([xx,yy,tw]);x.fillStyle="rgba(0,0,0,.62)";x.beginPath();x.roundRect(xx-tw/2,yy-13,tw,18,6);x.fill();x.fillStyle="#efefef";x.fillText(t.t,xx,yy)}
+    for(const t of tags.sort((p,q)=>p.y-q.y)){const tw=x.measureText(t.t).width+12;const xx=Math.max(tw/2+4,Math.min(w-tw/2-4,t.x)),free=y=>y>12&&y<h-8&&!placed.some(p=>Math.abs(p[0]-xx)<(p[2]+tw)/2&&Math.abs(p[1]-y)<19);
+      // Just above, just below, then further out with a thin line back to its part.
+      let yy=Math.max(14,t.up),far=false;for(let n=0;n<9;n++){const y=[t.up-n*19,t.down+n*19].find(free);if(y!=null){yy=y;far=n>0;break}}placed.push([xx,yy,tw]);
+      if(far){x.strokeStyle="rgba(255,255,255,.35)";x.lineWidth=1;x.beginPath();x.moveTo(xx,yy<t.y?yy+4:yy-12);x.lineTo(t.x,t.y);x.stroke()}x.fillStyle="rgba(0,0,0,.62)";x.beginPath();x.roundRect(xx-tw/2,yy-13,tw,18,6);x.fill();x.fillStyle="#efefef";x.fillText(t.t,xx,yy)}
     requestAnimationFrame(frame)};
   requestAnimationFrame(frame);stops.push(()=>alive=false);
 }

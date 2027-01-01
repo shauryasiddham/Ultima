@@ -49,6 +49,9 @@ public final class Cards: ObservableObject {
         p.orderFrontRegardless()
     }
 
+    /// Keeps the card on screen when the next one comes.
+    func pinCurrent() { if let c = current, c.isVisible { c.state.pinned = true } }
+
     func closeCurrent() -> Bool {
         guard let c = current, c.isVisible else { return false }
         c.close()
@@ -303,12 +306,14 @@ private struct CardBar: View {
                 if cards.recent.isEmpty { Text("No cards yet") }
                 ForEach(cards.recent.prefix(15)) { c in Button(c.title) { cards.show(c) } }
             } label: { Image(systemName: "clock.arrow.circlepath") }
+                .frame(width: 28)
                 .help("Earlier cards")
             Menu {
                 Button("Copy Picture") { act(.copy) }
                 Button("Save Picture to Downloads") { act(.png) }
                 Button("Save PDF to Downloads") { act(.pdf) }
             } label: { Image(systemName: "square.and.arrow.down") }
+                .frame(width: 28)
                 .help("Save or copy")
             button(state.pinned ? "pin.fill" : "pin", state.pinned ? "Unpin" : "Keep this card when a new one appears") { act(.pin) }
             button(state.wide ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", state.wide ? "Smaller" : "Bigger") { act(.wide) }

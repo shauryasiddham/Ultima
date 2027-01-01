@@ -460,6 +460,8 @@ public final class Assistant: ObservableObject {
         var chips: [String] = []
         var extra: [String] = []
         var routine = false
+        /// A card from an earlier step, which the next one mustn't replace.
+        var cardID: UUID?
     }
 
     /// Carries out the steps one after another; each finishes before the next starts.
@@ -479,6 +481,7 @@ public final class Assistant: ObservableObject {
             guard job == me else { return }
             var p = p
             if confirmed { p.say = "" }
+            if Studio.names.contains(a.name) { p.cardID = cards.showing?.id }
             if let c = o.chip, !o.failed { p.chips.append(c) }
             if let s = o.say {
                 // The planned reply assumed it would work.
@@ -582,7 +585,10 @@ public final class Assistant: ObservableObject {
             case .success(let o):
                 // A routine's answer stays up until you've seen it.
                 let card = o.card ?? (p.routine && !o.say.isEmpty ? Card(["title": String(p.heard.prefix(60)), "blocks": [["type": "text", "text": o.say]]]) : nil)
-                if let card { self.cards.show(card) }
+                if let card {
+                    if p.cardID != nil, p.cardID == self.cards.showing?.id, a["change"] != "true" { self.cards.pinCurrent() }
+                    self.cards.show(card)
+                }
                 done(.init(chip: o.chip, say: o.say))
             case .failure(let e) where e.signIn:
                 self.busy = false
