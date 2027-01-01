@@ -30,6 +30,7 @@ import Assistant
 ///   --type-test TEXT             open Jarvis's text box, type TEXT into it, log who has the keyboard, then send it
 ///   --card-test FILE             show a card from a JSON file
 ///   --card-picture FILE          save the card on screen as a picture at the end of --wait (with --card-test or --assistant)
+///   --tall                       with --snapshot: stretch the settings window so the whole pane shows
 ///   --ring-test                  ring a spot on screen, as "show me how" does
 ///   --reminder-test TEXT         show a reminder as if it were due now
 ///   --fan-test                   run the supervised fan-control test and print the result
@@ -370,6 +371,10 @@ enum DevHooks {
 
     static func snapshot(to dir: String) {
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        if CommandLine.arguments.contains("--tall") {
+            for w in NSApp.windows where w.isVisible && !(w is NSPanel) && !w.title.isEmpty { w.setContentSize(NSSize(width: 780, height: 3600)); w.displayIfNeeded() }
+            RunLoop.main.run(until: Date().addingTimeInterval(1))
+        }
         var n = 0
         // Only real content windows (skip menu bar and status-item helper windows).
         for window in NSApp.windows where window.isVisible && (window is NSPanel || !window.title.isEmpty) {

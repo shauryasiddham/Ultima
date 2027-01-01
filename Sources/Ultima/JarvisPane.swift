@@ -235,8 +235,8 @@ struct JarvisPane: View {
 
     private var askNote: String {
         switch jarvis.askMode {
-        case .never: return "Jarvis does everything straight away, including sending messages, deleting, buying and shutting down. If he mishears you, or a web page misleads him, there's no chance to say no. He still never types passwords or touches Photos Taken. Press Esc or your talk key to stop him."
-        case .risky: return "Jarvis asks before sending, deleting, buying, submitting and anything that can't be undone. Everything else happens straight away."
+        case .never: return "Jarvis does everything straight away, including sending messages, deleting, buying, running Terminal commands and shutting down. If he mishears you, or a web page misleads him, there's no chance to say no. He still never types passwords or touches Photos Taken. Press Esc or your talk key to stop him."
+        case .risky: return "Jarvis asks before sending, deleting, buying, submitting, Terminal commands and anything that can't be undone. Everything else happens straight away."
         case .always: return "Jarvis asks once before each request that does something, and again before any risky step. Jobs inside an app are approved as a whole, not click by click. Questions and answers don't ask. No reply counts as no."
         }
     }

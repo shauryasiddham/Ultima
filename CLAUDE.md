@@ -75,6 +75,14 @@ only ever ask them to copy-paste a command or click something specific.
       (`jarvisLogo` = reactor|bars|hexagon). Verified on the Mac: Calculator and Safari tasks through Claude, folder create + rename,
       delete question (no answer = no; file kept), text question shown. NOT verified: really sending a text, writing an email,
       Esc / talk key stopping a task, the Sign In button, window pictures (Screen Recording), speech.
+- [x] 2.0.0 (published) Jarvis abilities: cards (diagrams, charts, tables, timelines, mind maps, maths, quizzes, 3D), web answers,
+      reading the screen/an area/documents, writing Word/PDF/text/CSV/web pages, editing files with a diff + Undo, rewriting selected
+      text, "show me how" rings, reminders and routines, My Apps (`jarvisApps`; user's: notes=Folio, browser=Prime), taught how-tos,
+      Asking First (`jarvisAsk` = never|risky|always). Verified on the Mac: flowchart, web chart, quiz + 3D, Word write + edit, PDF write
+      + read, screen question, selected text, reminder, routine, first ring step, Always/Never ask, "open my notes" → Folio.
+      NOT verified: dragging over an area, clicking through a whole "show me how", the card's Undo/Save/Done buttons by hand, a note
+      written into Folio step by step, buying/sending with Never ask. Left out on purpose (told the user): MCP connections, skills from links,
+      hands-free conversation, photos in cards, animated characters, paid voices, running Terminal commands directly.
 - [x] 1.9.0 (published) Better dictation (Assistant/Dictation.swift): SpeechAnalyzer on macOS 26+ with two modules at once,
       DictationTranscriber (takes names via AnalysisContext, drops words it's unsure of) and SpeechTranscriber (keeps them);
       `DictationText.choose` merges, and Claude gets both readings plus the installed app names. Always en_US for English:
@@ -193,6 +201,12 @@ No .xcodeproj: Package.swift is the project. Don't add SwiftPM *resources* to ta
   sign-in state; API-key env vars are stripped), FileWork, Messaging. Rules live in code, not the prompt: UltimaCore/ScreenControl.swift
   `ScreenSafety` (go/ask/never), `FileRules`. Steps carry id + label; a mismatch trusts the label. Every question goes
   through `Assistant.ask`; silence counts as no. `--assistant` logs each step to stderr.
+- `Assistant` making things: Studio (look_up, show_visual, read_*, edit_*, write_file: one tool-less Sonnet `ClaudeSession` per job; WebSearch/
+  WebFetch only when nothing from the screen or files is in the request: keep it that way), Cards (WKWebView panel, `Support/card.html`:
+  strict CSP with a nonce, no network; test it with Playwright), Documents (read/change/make files), Guide (show_me; RingPanel is click-through),
+  Reminders (reminders.json, 5 s timer; routines run through `handle(routine:)` and only `fineAlone` actions). Pure parts in
+  UltimaCore/Abilities.swift. AskMode: `always` = one question per plan, `never` answers yes inside `Assistant.ask`'s callers; ScreenSafety's "never" list
+  still applies. Dev flags: `--card-test FILE --card-picture FILE --reminder-test TEXT --ring-test --tall`; `-jarvisSpeak NO -jarvisAsk always`.
 - `Ultima` (app): AppDelegate wiring (no status item since 1.2; reopening the app shows Settings; Ultima's own actions
   are AppCommands in the command bar), Preferences, Settings window (nine panes: General, Command Bar, Island,
   Controls, Jarvis, Fans, Auto-Quit, AI, Updates; FeaturePanes.swift, ControlsPane.swift), Onboarding (four steps).

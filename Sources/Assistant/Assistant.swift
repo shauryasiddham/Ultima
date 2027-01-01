@@ -449,7 +449,7 @@ public final class Assistant: ObservableObject {
             say = ""
         }
         // These come back with their own answer.
-        if known.contains(where: { Studio.names.contains($0.name) || $0.name == "show_me" }) { say = "" }
+        if known.contains(where: { Studio.names.contains($0.name) || Self.own.contains($0.name) || $0.name == "show_me" }) { say = "" }
         next(known[...], Progress(heard: heard, say: say, routine: routine))
     }
 
