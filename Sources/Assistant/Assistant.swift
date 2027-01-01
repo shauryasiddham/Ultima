@@ -1,5 +1,7 @@
 import AppKit
 import SwiftUI
+import AVFoundation
+import Speech
 import UltimaCore
 import SystemKit
 import DesignSystem
@@ -16,6 +18,12 @@ public final class Assistant: ObservableObject {
     @Published public var speakReplies: Bool { didSet { defaults.set(speakReplies, forKey: "jarvisSpeak") } }
     @Published public var voiceID: String? { didSet { defaults.set(voiceID, forKey: "jarvisVoice"); speaker.voiceID = voiceID } }
     @Published public var smartModel: Bool { didSet { defaults.set(smartModel, forKey: "jarvisSmart"); brain.model = smartModel ? .sonnet : .haiku } }
+
+    /// The language and accent Jarvis listens for, like "en_SG". Empty follows the Mac.
+    @Published public var speechLanguage: String { didSet { defaults.set(speechLanguage, forKey: "jarvisSpeechLanguage"); prepareDictation() } }
+    @Published public var avoidBluetoothMic: Bool { didSet { defaults.set(avoidBluetoothMic, forKey: "jarvisBuiltInMic"); listener.avoidBluetoothMic = avoidBluetoothMic } }
+    public enum DictationStatus { case preparing, modern, classic }
+    @Published public private(set) var dictationStatus = DictationStatus.preparing
 
     @Published public private(set) var busy = false
     @Published public private(set) var lastProblem: String?
@@ -46,10 +54,15 @@ public final class Assistant: ObservableObject {
         speakReplies = defaults.object(forKey: "jarvisSpeak") as? Bool ?? true
         voiceID = defaults.string(forKey: "jarvisVoice")
         smartModel = defaults.bool(forKey: "jarvisSmart")
+        speechLanguage = defaults.string(forKey: "jarvisSpeechLanguage") ?? ""
+        avoidBluetoothMic = defaults.object(forKey: "jarvisBuiltInMic") as? Bool ?? true
+        listener.avoidBluetoothMic = avoidBluetoothMic
         speaker.voiceID = voiceID
         brain.model = smartModel ? .sonnet : .haiku
         executor.hooks.forgetMemory = { [weak self] in self?.memory.clear() }
 
+        key.onPrepare = { [weak self] in self?.prepareListening() }
+        key.onDoubleTap = { [weak self] in self?.toggleTyping() }
         key.onStart = { [weak self] in self?.startListening() }
         key.onEnd = { [weak self] in self?.stopListening() }
         key.onCancel = { [weak self] in self?.cancelListening() }
@@ -65,17 +78,42 @@ public final class Assistant: ObservableObject {
             self?.agent.log("button clicked: \(yes ? "Do it" : "Cancel") (event \(e.map { "\($0.type.rawValue)" } ?? "none"), from process \(from), ours \(e.map(ScreenHands.isOurs) ?? false))")
             self?.resolvePending(yes)
         }
+        model.assistantSubmit = { [weak self] text in self?.submitTyped(text) }
+        model.assistantCloseTyping = { [weak self] in self?.closeTyping() }
+        model.actions.typeToAssistant = { [weak self] in self?.startTyping() }
         model.actions.toggleAssistant = { [weak self] in self?.toggleListening() }
         model.actions.assistantHint = { [weak self] in
             guard let self else { return "" }
-            return self.talkKey == .off ? "Click to talk, click again when done" : "Hold \(self.talkKey.short) and speak, or click"
+            return self.talkKey == .off ? "Click to talk, click again when done" : "Hold \(self.talkKey.short) to talk, double-tap to type"
         }
     }
 
     public func setShowIsland(_ f: @escaping (IslandModel.Page) -> Void) { executor.hooks.showIsland = f }
 
     /// Starts watching the talk key (needs Accessibility, like the volume keys).
-    public func start() { applySettings() }
+    public func start() {
+        applySettings()
+        prepareDictation()
+    }
+
+    /// Gets the dictation engine and the names it should expect ready, so talking starts at once.
+    public func prepareDictation(_ done: @escaping () -> Void = {}) {
+        let locale = speechLanguage.isEmpty ? Locale.current : Locale(identifier: speechLanguage)
+        listener.locale = locale
+        Vocabulary.refresh()
+        guard #available(macOS 26.0, *) else { dictationStatus = .classic; done(); return }
+        dictationStatus = .preparing
+        ModernDictation.prepare(locale) { [weak self] ok in self?.dictationStatus = ok ? .modern : .classic; done() }
+    }
+
+    /// Languages to choose from, as (code, name), with the Mac's own language first.
+    public static func speechLanguages() async -> [(id: String, name: String)] {
+        guard #available(macOS 26.0, *) else { return [] }
+        let mine = Locale.current.language.languageCode
+        return await ModernDictation.languages().map { l in
+            (l.identifier, Locale.current.localizedString(forIdentifier: l.identifier) ?? l.identifier, l.language.languageCode == mine)
+        }.sorted { $0.2 != $1.2 ? $0.2 : $0.1 < $1.1 }.map { ($0.0, $0.1) }
+    }
 
     private func applySettings() {
         key.key = talkKey
@@ -108,9 +146,16 @@ public final class Assistant: ObservableObject {
         if listening { stopListening() } else { startListening() }
     }
 
+    /// Opens the microphone while it's still unclear whether you're holding the key or just tapping it.
+    private func prepareListening() {
+        guard enabled, allowPrompts, !listening, SpeechListener.hasAccess else { return }
+        try? listener.start()
+    }
+
     public func startListening() {
         guard enabled, allowPrompts, !listening else { return }
         Shortcuts.warm()
+        Vocabulary.refresh()
         speaker.stop()
         // Talking over Jarvis stops what it's doing, unless it just asked you something.
         if pending == nil { stopWork() }
@@ -123,7 +168,7 @@ public final class Assistant: ObservableObject {
             return
         }
         do {
-            try listener.start()
+            if !listener.isListening { try listener.start() }
         } catch {
             showAnswer(heard: "", say: error.localizedDescription, done: [], speak: false)
             return
@@ -142,13 +187,54 @@ public final class Assistant: ObservableObject {
         let listener = SpeechListener()
         func run(_ i: Int) {
             guard i < cycles else { log("done"); return }
-            do { try listener.start(); log("cycle \(i): listening") } catch { log("cycle \(i): \(error.localizedDescription)") }
+            let t = Date()
+            do { try listener.start(); log("cycle \(i): listening after \(Int(Date().timeIntervalSince(t) * 1000)) ms") } catch { log("cycle \(i): \(error.localizedDescription)") }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
                 listener.cancel()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { run(i + 1) }
             }
         }
         run(0)
+    }
+
+    /// Test launches: runs every recording in a folder through the older and the newer dictation and logs both.
+    public func testDictation(_ dir: String, log: @escaping (String) -> Void, done: @escaping () -> Void) {
+        prepareDictation { [weak self] in
+            guard let self else { return }
+            let files = ((try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []).filter { $0.hasSuffix(".caf") }.sorted()
+            log("engine: \(self.dictationStatus), language \(self.listener.locale.identifier), \(Vocabulary.words.count) names")
+            var jobs = files.flatMap { f in [(f, false), (f, true)] }
+            func next() {
+                guard !jobs.isEmpty else { done(); return }
+                let (name, new) = jobs.removeFirst()
+                if !new && SFSpeechRecognizer.authorizationStatus() != .authorized { log("old skipped (no permission)"); next(); return }
+                guard let file = try? AVAudioFile(forReading: URL(fileURLWithPath: dir + "/" + name)),
+                      let d = new ? SpeechListener.makeDictation(self.listener.locale) : ClassicDictation(self.listener.locale, words: []) else { log("\(name): failed"); next(); return }
+                var text = ""
+                d.onText = { text = $0 }
+                DispatchQueue.global().async {
+                    while let b = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 1024), (try? file.read(into: b, frameCount: 1024)) != nil, b.frameLength > 0 {
+                        d.append(b)
+                        Thread.sleep(forTimeInterval: Double(b.frameLength) / file.processingFormat.sampleRate / 3)   // three times live speed
+                    }
+                    DispatchQueue.main.async {
+                        let t = Date()
+                        var over = false
+                        let end = {
+                            guard !over else { return }
+                            over = true
+                            log("\(name) \(new ? "new" : "old") \(Int(Date().timeIntervalSince(t) * 1000)) ms: \(text)")
+                            d.cancel()
+                            next()
+                        }
+                        d.finish(end)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: end)
+                    }
+                }
+            }
+            // The names load in the background.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: next)
+        }
     }
 
     public func stopListening() {
@@ -164,7 +250,7 @@ public final class Assistant: ObservableObject {
     private var listenerTranscript: String { model.assistant?.transcript ?? "" }
 
     private func cancelListening() {
-        guard listening else { return }
+        guard listening else { listener.cancel(); return }
         listening = false
         listener.cancel()
         model.voice.reset()
@@ -185,6 +271,33 @@ public final class Assistant: ObservableObject {
         let p = pending
         pending = nil
         p?(yes)
+    }
+
+    // MARK: Typing
+
+    private func toggleTyping() {
+        if model.assistant?.phase == .typing { closeTyping() } else { startTyping() }
+    }
+
+    /// Opens the text box in the island. Not while Jarvis is working or waiting for a yes or no.
+    public func startTyping() {
+        guard enabled, !listening, !busy, pending == nil else { return }
+        speaker.stop()
+        hideWork?.cancel()
+        Haptics.tick()
+        model.setAssistant(.init(phase: .typing))
+    }
+
+    private func closeTyping() {
+        guard model.assistant?.phase == .typing else { return }
+        model.setAssistant(nil)
+    }
+
+    private func submitTyped(_ text: String) {
+        guard model.assistant?.phase == .typing else { return }
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { closeTyping(); return }
+        model.assistantDraft = ""
+        ask(text)
     }
 
     // MARK: Understanding and doing
@@ -221,7 +334,7 @@ public final class Assistant: ObservableObject {
         model.setAssistant(.init(phase: .thinking, transcript: text))
         let front = NSWorkspace.shared.frontmostApplication?.localizedName
         let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.compactMap(\.localizedName)
-        let ctx = Brain.Context(frontApp: front, runningApps: apps, facts: memory.facts, recent: memory.recent, extra: "")
+        let ctx = Brain.Context(frontApp: front, runningApps: apps, facts: memory.facts, recent: memory.recent, extra: spoken ? Self.spokenNote : "")
         let me = job
         brain.think(text, context: ctx) { [weak self] result in
             guard let self, self.job == me else { return }
@@ -231,6 +344,16 @@ public final class Assistant: ObservableObject {
             case .failure(let e): self.explain(e, heard: text)
             }
         }
+    }
+
+    /// Dictation gets unusual names wrong in ways that are easy to put right with a list to hand.
+    private static var spokenNote: String {
+        """
+        This request was spoken and turned into text, so a word may be misheard. If something doesn't fit, take the \
+        similar-sounding word that does (especially app and people's names) and act on that. For a text, email or file name, \
+        fix only obvious mishearings.
+        Installed apps: \(Vocabulary.apps.prefix(150).joined(separator: ", ")).
+        """
     }
 
     /// Says what went wrong, or offers to sign in to Claude again and then carries on with the request.
@@ -448,6 +571,7 @@ public final class Assistant: ObservableObject {
         case .answer: model.setAssistant(.init(phase: .answer, transcript: "Put Safari on the left and turn it down",
                                                reply: "Safari's on the left, and I've turned the volume down a touch.",
                                                done: ["Window left", "Quieter"]))
+        case .typing: model.assistantDraft = "Make a note called groceries"; model.setAssistant(.init(phase: .typing))
         case .confirm: model.setAssistant(.init(phase: .confirm, transcript: "Empty the trash", reply: "Empty the Trash? This can't be undone."))
         }
     }

@@ -2,8 +2,8 @@ import AVFoundation
 import Speech
 import ObjCSafety
 
-/// Turns your voice into text while you hold the talk key. Uses Apple's on-device recognition when the
-/// Mac supports it, so audio never leaves the Mac. Reports a live transcript and the microphone level.
+/// Listens while you hold the talk key and hands the sound to Apple's dictation (see Dictation.swift), which runs
+/// on this Mac when it can. Reports a live transcript and the microphone level.
 final class SpeechListener {
     var onTranscript: (String) -> Void = { _ in }
     var onLevel: (Double) -> Void = { _ in }
@@ -11,12 +11,17 @@ final class SpeechListener {
     /// Made fresh for every session: an engine kept from before remembers the old microphone's format, and after
     /// AirPods or another mic connect or disconnect, macOS rejects it with an exception that used to crash Ultima.
     private var engine = AVAudioEngine()
-    private var request: SFSpeechAudioBufferRecognitionRequest?
-    private var task: SFSpeechRecognitionTask?
-    private var recognizer: SFSpeechRecognizer?
+    private var dictation: Dictation?
+    /// The language you speak; nil follows the Mac's.
+    var locale: Locale = .current
+    /// Use the Mac's own microphone instead of a Bluetooth one.
+    var avoidBluetoothMic = true
+    /// People let go while still finishing the last word.
+    static let tail: TimeInterval = 0.35
     private var latest = ""
     private var finished: ((String) -> Void)?
     private var finishWork: DispatchWorkItem?
+    private var tapped = false
     private(set) var isListening = false
 
     enum Access { case granted, denied(String), undetermined }
@@ -44,29 +49,31 @@ final class SpeechListener {
     func start() throws {
         stopEverything()
         latest = ""
-        let r = SFSpeechRecognizer(locale: Locale.current) ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
-        guard let r, r.isAvailable else { throw ListenError.unavailable }
-        recognizer = r
-        let req = SFSpeechAudioBufferRecognitionRequest()
-        req.shouldReportPartialResults = true
-        if r.supportsOnDeviceRecognition { req.requiresOnDeviceRecognition = true }
-        req.addsPunctuation = true
-        request = req
-
         engine = AVAudioEngine()
         var node: AVAudioInputNode?
         var hardware: AVAudioFormat?
         _ = ObjCSafety.catching {
             node = engine.inputNode
+            if avoidBluetoothMic, var mic = Microphone.betterThanBluetooth(), let unit = node?.audioUnit {
+                AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &mic, UInt32(MemoryLayout<AudioDeviceID>.size))
+            }
             hardware = node?.outputFormat(forBus: 0)
         }
         guard let input = node, let format = hardware, format.sampleRate > 0, format.channelCount > 0 else {
             throw ListenError.noMicrophone
         }
+        guard let dictation = Self.makeDictation(locale) else { throw ListenError.unavailable }
+        self.dictation = dictation
+        dictation.onText = { [weak self] text in
+            guard let self else { return }
+            self.latest = text
+            self.onTranscript(text)
+        }
         var startError: Error?
         let problem = ObjCSafety.catching {
+            tapped = true
             input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
-                self?.request?.append(buffer)
+                dictation.append(buffer)
                 let level = Self.level(buffer)
                 DispatchQueue.main.async { self?.onLevel(level) }
             }
@@ -78,30 +85,29 @@ final class SpeechListener {
             throw ListenError.microphoneBusy
         }
         isListening = true
-
-        task = r.recognitionTask(with: req) { [weak self] result, error in
-            DispatchQueue.main.async {
-                guard let self else { return }
-                if let result {
-                    self.latest = result.bestTranscription.formattedString
-                    self.onTranscript(self.latest)
-                    if result.isFinal { self.deliver() }
-                } else if error != nil {
-                    self.deliver()
-                }
-            }
-        }
     }
 
-    /// Stops listening and hands back the final text (waits briefly for the last words).
+    static func makeDictation(_ locale: Locale) -> Dictation? {
+        if #available(macOS 26.0, *), let setup = ModernDictation.ready { return ModernDictation(setup, words: Vocabulary.words) }
+        return ClassicDictation(locale, words: Vocabulary.words)
+    }
+
+    /// Stops listening a moment after the key is released and hands back the final text.
     func finish(_ done: @escaping (String) -> Void) {
         guard isListening else { done(latest); return }
+        isListening = false
         finished = done
-        stopAudio()
-        request?.endAudio()
-        let w = DispatchWorkItem { [weak self] in self?.deliver() }
+        let w = DispatchWorkItem { [weak self] in
+            guard let self, let d = self.dictation else { return }
+            self.stopAudio()
+            d.finish { [weak self] in self?.deliver() }
+            // Never keep you waiting if it doesn't settle: what it has so far is usually right.
+            let limit = DispatchWorkItem { [weak self] in self?.deliver() }
+            self.finishWork = limit
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: limit)
+        }
         finishWork = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: w)
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.tail, execute: w)
     }
 
     func cancel() {
@@ -120,17 +126,20 @@ final class SpeechListener {
 
     private func stopAudio() {
         _ = ObjCSafety.catching {
+            // Asking for the input node of an engine that never listened would open the microphone.
+            guard tapped else { return }
             if engine.isRunning { engine.stop() }
             engine.inputNode.removeTap(onBus: 0)
+            tapped = false
         }
         isListening = false
     }
 
     private func stopEverything() {
         stopAudio()
-        task?.cancel()
-        task = nil
-        request = nil
+        finishWork?.cancel()
+        dictation?.cancel()
+        dictation = nil
     }
 
     /// Loudness 0…1 from a buffer (RMS in decibels, -50 dB = silent).

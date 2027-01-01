@@ -13,6 +13,7 @@ struct JarvisPane: View {
     let applyAccessibility: () -> Void
     let requestAccessibility: () -> Void
     @State private var voices: [(id: String, name: String)] = []
+    @State private var languages: [(id: String, name: String)] = []
     @State private var micOK = false
     @State private var axOK = false
     @State private var screenOK = false
@@ -39,8 +40,8 @@ struct JarvisPane: View {
                 .disabled(!jarvis.enabled)
             } footer: {
                 FormNote(jarvis.talkKey == .off
-                    ? "Click the waveform in the island, run “Talk to Jarvis” in the command bar, or type a request and press Tab."
-                    : "Hold \(jarvis.talkKey.short), speak, and let go. A quick tap does nothing, so the key still works normally. You can also type a request in the command bar and press Tab.")
+                    ? "Click the waveform in the island, run “Talk to Jarvis” in the command bar, or click Type to write instead."
+                    : "Hold \(jarvis.talkKey.short), speak, and let go. A quick tap does nothing, so the key still works normally. Tap it twice quickly to type instead: Return sends, Esc closes.")
             }
 
             Section {
@@ -52,6 +53,25 @@ struct JarvisPane: View {
                 Text("Logo")
             } footer: {
                 FormNote("Uses your island colours. Point at one to see it move.")
+            }
+
+            Section {
+                Picker("Language and accent", selection: $jarvis.speechLanguage) {
+                    Text("Automatic (\(Locale.current.localizedString(forIdentifier: Locale.current.identifier) ?? "same as this Mac"))").tag("")
+                    ForEach(languages, id: \.id) { Text($0.name).tag($0.id) }
+                }
+                Toggle("Use the Mac's microphone with Bluetooth headphones", isOn: $jarvis.avoidBluetoothMic)
+                LabeledContent("Dictation") {
+                    switch jarvis.dictationStatus {
+                    case .preparing: Text("Getting ready…").foregroundStyle(Palette.textSecondary)
+                    case .modern: Label("Newest Apple engine", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                    case .classic: Text("Older Apple engine").foregroundStyle(Palette.textSecondary)
+                    }
+                }
+            } header: {
+                Text("Listening")
+            } footer: {
+                FormNote("Pick the accent closest to yours if Jarvis often mishears you. He also listens out for the names of your apps, and your contacts if Ultima may see them. Bluetooth microphones sound like a phone call, so the Mac's own usually hears you better.")
             }
 
             Section("Permissions") {
@@ -140,6 +160,7 @@ struct JarvisPane: View {
             }
         }
         .onAppear { refresh(); claude.refresh() }
+        .task { languages = await Assistant.speechLanguages() }
         .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in refresh() }
     }
 

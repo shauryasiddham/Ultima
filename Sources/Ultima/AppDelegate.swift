@@ -274,6 +274,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             AppCommand(id: "jarvis", title: "Talk to Jarvis", subtitle: "Or hold your talk key anywhere", symbol: "waveform",
                        tint: .purple, keywords: ["assistant", "siri", "voice", "ai", "ask"]) { [weak self] in
                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self?.jarvis.startListening() } },
+            AppCommand(id: "typejarvis", title: "Type to Jarvis", subtitle: "Or tap your talk key twice", symbol: "keyboard",
+                       tint: .purple, keywords: ["jarvis", "assistant", "text", "write", "chat", "ask"]) { [weak self] in
+                           DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self?.jarvis.startTyping() } },
             AppCommand(id: "settings", title: "Ultima Settings", subtitle: "Change shortcuts, the island, fans and more", symbol: "gearshape.fill",
                        tint: .gray, keywords: ["preferences", "options", "ultima"]) { [weak self] in self?.showSettings() },
             AppCommand(id: "updates", title: "Check for Ultima Updates", subtitle: "", symbol: "arrow.triangle.2.circlepath",

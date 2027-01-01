@@ -47,7 +47,26 @@ final class IslandPanel: NSPanel {
         acceptsMouseMovedEvents = true   // so hover keeps tracking while the pointer is over the open island
     }
 
-    override var canBecomeKey: Bool { false }
+    /// True only while you type to Jarvis. The app you were in stays in front; only the keyboard comes here.
+    var typing = false
+    var onEscape: () -> Void = {}
+    override var canBecomeKey: Bool { typing }
+
+    override func sendEvent(_ e: NSEvent) {
+        if typing, e.type == .keyDown, e.keyCode == 53 { onEscape(); return }
+        super.sendEvent(e)
+    }
+
+    /// Ultima has no Edit menu, which is what normally makes these shortcuts work in a text box.
+    override func performKeyEquivalent(with e: NSEvent) -> Bool {
+        if typing, e.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting(.capsLock) == .command {
+            let actions: [String: Selector] = ["v": #selector(NSText.paste(_:)), "c": #selector(NSText.copy(_:)), "x": #selector(NSText.cut(_:)),
+                                               "a": #selector(NSText.selectAll(_:)), "z": Selector(("undo:"))]
+            if let a = actions[e.charactersIgnoringModifiers ?? ""], NSApp.sendAction(a, to: nil, from: self) { return true }
+        }
+        return super.performKeyEquivalent(with: e)
+    }
+
     override var canBecomeMain: Bool { false }
 }
 
@@ -98,12 +117,19 @@ public final class IslandController {
         devices = DeviceSource(model: model)
         controls.model = model
         model.onOpen = { [weak controls] in controls?.refresh() }
-        // Cleaning mode's Done button and Jarvis's "Do it" need clicks while the island is closed.
-        Publishers.CombineLatest(model.$cleaning.map { $0 != nil }, model.$assistant.map { $0?.phase == .confirm })
+        // Cleaning mode's Done button, Jarvis's "Do it" and its text box need clicks while the island is closed.
+        Publishers.CombineLatest(model.$cleaning.map { $0 != nil }, model.$assistant.map { $0?.phase == .confirm || $0?.phase == .typing })
             .map { $0 || $1 }.removeDuplicates().sink { [weak self] clickable in
                 guard let self else { return }
                 for p in self.panels { p.panel.ignoresMouseEvents = !(clickable || self.model.expanded) }
             }.store(in: &cancellables)
+        // On the next turn, so the text box exists by the time the keyboard arrives.
+        model.$assistant.map { $0?.phase == .typing }.removeDuplicates().receive(on: DispatchQueue.main)
+            .sink { [weak self] on in self?.setTyping(on) }.store(in: &cancellables)
+        observers.append(NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: nil, queue: .main) { [weak self] n in
+            guard let self, let p = n.object as? IslandPanel, p.typing else { return }
+            self.model.assistantCloseTyping()   // you clicked somewhere else
+        })
         appearance.$hudDuration.sink { [weak model] in model?.hudDuration = $0 }.store(in: &cancellables)
         // Switching pages resizes the island, which can slide the tab bar out from under the pointer.
         // Keep the area it had before the switch until the pointer really leaves.
@@ -339,11 +365,43 @@ public final class IslandController {
         }
     }
 
+    /// Brings the keyboard to the island on the display with the pointer, or hands it back to the app you were in.
+    private func setTyping(_ on: Bool) {
+        if on {
+            guard model.assistant?.phase == .typing else { return }
+            let mouse = NSEvent.mouseLocation
+            guard let p = (panels.first { NSMouseInRect(mouse, $0.screen.frame, false) } ?? panels.first)?.panel else { return }
+            p.onEscape = { [weak self] in self?.model.assistantCloseTyping() }
+            p.typing = true
+            p.makeKey()
+        } else {
+            for p in panels.map(\.panel) where p.typing {
+                p.typing = false
+                guard p.isKeyWindow else { continue }
+                // Only leaving the screen gives the keyboard back; it returns in the same moment, unseen.
+                p.orderOut(nil)
+                p.orderFrontRegardless()
+            }
+        }
+    }
+
+    /// Test launches: who has the keyboard, and typing into the box without touching any other app.
+    public var typingState: String {
+        let p = panels.first { $0.panel.typing }?.panel
+        return "typing=\(p != nil) key=\(p?.isKeyWindow ?? false) box=\(p?.firstResponder is NSTextView) visible=\(panels.allSatisfy { $0.panel.isVisible }) " +
+            "ultimaActive=\(NSApp.isActive) front=\(NSWorkspace.shared.frontmostApplication?.localizedName ?? "?")"
+    }
+    public func testType(_ text: String, enter: Bool) {
+        guard let box = panels.first(where: { $0.panel.typing })?.panel.firstResponder as? NSTextView else { return }
+        if !text.isEmpty { box.insertText(text, replacementRange: box.selectedRange()) }
+        if enter { box.doCommand(by: #selector(NSResponder.insertNewline(_:))) }
+    }
+
     private func setExpanded(_ value: Bool) {
         guard model.expanded != value else { return }
         if value { Haptics.tick() }
         withAnimation(Motion.adaptive(Motion.island)) { model.expanded = value }
-        let clickable = model.cleaning != nil || model.assistant?.phase == .confirm
+        let clickable = model.cleaning != nil || model.assistant?.phase == .confirm || model.assistant?.phase == .typing
         for p in panels { p.panel.ignoresMouseEvents = !(value || clickable) }
     }
 

@@ -174,7 +174,7 @@ struct IslandView: View {
                             .padding(.horizontal, Layout.openShoulder + 12)
                             .transition(.islandContent(scale: 0.96))
                     } else if let a = model.assistant {
-                        AssistantRow(state: a, appearance: appearance, voice: model.voice, answer: model.assistantAnswer)
+                        AssistantRow(state: a, appearance: appearance, model: model)
                             .padding(.top, geometry.height)
                             .transition(.islandContent(scale: 0.92))
                     } else if let c = model.cleaning {
@@ -477,12 +477,18 @@ struct IslandView: View {
                 Spacer(minLength: 0)
                 Image(systemName: "mic.fill").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white.opacity(0.8))
             }
-            .padding(.horizontal, 14)
+            .padding(.leading, 14)
+            .padding(.trailing, 86)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .islandCard()
             .contentShape(Rectangle())
         }
         .buttonStyle(IslandPressStyle())
+        .overlay(alignment: .trailing) {
+            Button { model.actions.typeToAssistant() } label: { Label("Type", systemImage: "keyboard").lineLimit(1).fixedSize() }
+                .buttonStyle(IslandButtonStyle())
+                .padding(.trailing, 10)
+        }
     }
 
     private var header: some View {

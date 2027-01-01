@@ -53,13 +53,21 @@ public final class TalkKey {
     public var onStart: () -> Void = {}
     public var onEnd: () -> Void = {}
     public var onCancel: () -> Void = {}
+    /// The key has been down just long enough to be more than a shortcut: get the microphone going, so the first
+    /// word isn't missed. Always followed by onStart or onCancel.
+    public var onPrepare: () -> Void = {}
+    /// Two quick taps on their own.
+    public var onDoubleTap: () -> Void = {}
     /// How long the key is held before listening starts (a quick tap does nothing).
     public var holdDelay: TimeInterval = 0.22
 
     private var monitors: [Any] = []
     private var down = false
     private var started = false
+    private var prepared = false
     private var work: DispatchWorkItem?
+    private var prepareWork: DispatchWorkItem?
+    private var lastTap: TimeInterval = 0
 
     public init() {}
 
@@ -81,7 +89,9 @@ public final class TalkKey {
     private func reset() {
         work?.cancel()
         work = nil
-        if started { started = false; onCancel() }
+        prepareWork?.cancel()
+        lastTap = 0
+        if started || prepared { started = false; prepared = false; onCancel() }
         down = false
     }
 
@@ -89,6 +99,7 @@ public final class TalkKey {
         guard let code = key.keyCode else { return }
         if e.type == .keyDown {
             // Another key while holding: it's a shortcut, not talking.
+            lastTap = 0
             if down { cancelHold() }
             return
         }
@@ -107,19 +118,31 @@ public final class TalkKey {
                 }
                 work = w
                 DispatchQueue.main.asyncAfter(deadline: .now() + holdDelay, execute: w)
+                let p = DispatchWorkItem { [weak self] in
+                    guard let self, self.down, !self.started else { return }
+                    self.prepared = true
+                    self.onPrepare()
+                }
+                prepareWork = p
+                DispatchQueue.main.asyncAfter(deadline: .now() + holdDelay * 0.45, execute: p)
             } else if !isDown && down {
                 down = false
                 work?.cancel()
-                if started { started = false; onEnd() }
+                prepareWork?.cancel()
+                if started { started = false; prepared = false; onEnd(); return }
+                if prepared { prepared = false; onCancel() }
+                if e.timestamp - lastTap < 0.45 { lastTap = 0; onDoubleTap() } else { lastTap = e.timestamp }
             }
         } else if down {
+            lastTap = 0
             cancelHold()   // another modifier joined in
         }
     }
 
     private func cancelHold() {
         work?.cancel()
+        prepareWork?.cancel()
         down = false
-        if started { started = false; onCancel() }
+        if started || prepared { started = false; prepared = false; onCancel() }
     }
 }

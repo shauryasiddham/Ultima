@@ -308,6 +308,15 @@ enum Apps {
         return best?.0
     }
 
+    /// Every app in the usual folders, by name.
+    static func installedNames() -> [String] {
+        let fm = FileManager.default
+        return ["/Applications", "/System/Applications", "/System/Applications/Utilities",
+                fm.homeDirectoryForCurrentUser.appendingPathComponent("Applications").path].flatMap { dir in
+            ((try? fm.contentsOfDirectory(atPath: dir)) ?? []).filter { $0.hasSuffix(".app") }.map { String($0.dropLast(4)) }.sorted()
+        }
+    }
+
     /// Opens an app or brings it forward (even if all its windows are closed), and returns where it lives.
     static func open(_ name: String) -> URL? {
         guard let url = find(name) else { return nil }

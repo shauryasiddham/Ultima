@@ -67,7 +67,7 @@ public final class IslandModel: ObservableObject {
 
     /// Jarvis, the voice assistant, while it listens, thinks, answers or asks before doing something risky.
     public struct AssistantState: Equatable {
-        public enum Phase: Equatable { case listening, thinking, answer, confirm }
+        public enum Phase: Equatable { case listening, thinking, answer, confirm, typing }
         public var phase: Phase
         /// What you said (live while listening).
         public var transcript: String
@@ -151,6 +151,8 @@ public final class IslandModel: ObservableObject {
         public var quitUltima: () -> Void = {}
         /// Starts or stops listening (the island's mic buttons).
         public var toggleAssistant: () -> Void = {}
+        /// Opens the box for typing to Jarvis.
+        public var typeToAssistant: () -> Void = {}
         public var assistantHint: () -> String = { "" }
         public init() {}
     }
@@ -173,6 +175,12 @@ public final class IslandModel: ObservableObject {
     public let voice = VoiceLevel()
     /// Answers the confirm question (set by the assistant).
     public var assistantAnswer: (Bool) -> Void = { _ in }
+    /// What you've typed to Jarvis so far. Kept if the box closes before you send it.
+    @Published public var assistantDraft = ""
+    /// Sends the typed text (set by the assistant).
+    public var assistantSubmit: (String) -> Void = { _ in }
+    /// Closes the box without sending (Esc, or clicking elsewhere).
+    public var assistantCloseTyping: () -> Void = {}
     @Published public var page: Page = .home {
         didSet { pageForward = (Page.allCases.firstIndex(of: page) ?? 0) >= (Page.allCases.firstIndex(of: oldValue) ?? 0) }
     }

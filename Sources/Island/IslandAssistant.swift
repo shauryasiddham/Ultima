@@ -7,13 +7,15 @@ import DesignSystem
 struct AssistantRow: View {
     let state: IslandModel.AssistantState
     @ObservedObject var appearance: IslandAppearance
-    let voice: VoiceLevel
-    let answer: (Bool) -> Void
+    let model: IslandModel
+    private var voice: VoiceLevel { model.voice }
+    private var answer: (Bool) -> Void { model.assistantAnswer }
 
     /// Extra height below the notch for this state (the island's size uses it too).
     static func height(_ s: IslandModel.AssistantState) -> CGFloat {
         switch s.phase {
         case .listening, .thinking: return 66
+        case .typing: return 72
         case .confirm: return 76 + CGFloat(min(4, max(1, Int((Double(s.reply.count) / 62).rounded(.up))))) * 18
         case .answer:
             let lines = min(5, max(1, Int((Double(s.reply.count) / 68).rounded(.up))))
@@ -26,6 +28,7 @@ struct AssistantRow: View {
             HStack(alignment: .center, spacing: 14) {
                 JarvisLogo(style: appearance.jarvisLogo, voice: voice, phase: state.phase, colors: [appearance.startColor, appearance.endColor])
                     .frame(width: 40, height: 40)
+                if state.phase == .typing { AssistantTextBox(model: model, colors: [appearance.startColor, appearance.endColor]) } else {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(caption)
                         .font(.system(size: 10.5, weight: .semibold))
@@ -40,6 +43,7 @@ struct AssistantRow: View {
                         .animation(Motion.content, value: mainText)
                 }
                 Spacer(minLength: 0)
+                }
                 if state.phase == .listening {
                     VoiceBars(voice: voice, colors: [appearance.startColor, appearance.endColor])
                         .frame(width: 54, height: 26)
@@ -77,6 +81,7 @@ struct AssistantRow: View {
         case .thinking: return state.reply.isEmpty ? "Thinking" : "Working · Esc to stop"
         case .answer: return state.transcript.isEmpty ? "Jarvis" : "“\(state.transcript.prefix(60))”"
         case .confirm: return "Should I?"
+        case .typing: return ""
         }
     }
 
@@ -85,6 +90,51 @@ struct AssistantRow: View {
         case .listening: return state.transcript.isEmpty ? "Go ahead, I'm listening…" : state.transcript
         case .thinking: return state.reply.isEmpty ? state.transcript : state.reply
         case .answer, .confirm: return state.reply
+        case .typing: return ""
+        }
+    }
+}
+
+/// Where you type to Jarvis. Return sends, Esc closes.
+private struct AssistantTextBox: View {
+    @ObservedObject var model: IslandModel
+    let colors: [Color]
+    @FocusState private var focused: Bool
+
+    private var empty: Bool { model.assistantDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            TextField("", text: $model.assistantDraft, prompt: Text("Ask Jarvis anything…").foregroundColor(.white.opacity(0.4)))
+                .textFieldStyle(.plain)
+                .font(.system(size: 15, weight: .medium))
+                .tint(colors.first ?? .blue)
+                .focused($focused)
+                .onSubmit { model.assistantSubmit(model.assistantDraft) }
+            Button { model.actions.toggleAssistant() } label: {
+                Image(systemName: "mic.fill").font(.system(size: 13, weight: .semibold)).frame(width: 26, height: 26).contentShape(Rectangle())
+            }
+            .buttonStyle(IslandPressStyle())
+            .foregroundStyle(.white.opacity(0.6))
+            .help("Speak instead")
+            Button { model.assistantSubmit(model.assistantDraft) } label: {
+                Image(systemName: "arrow.up").font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(empty ? .white.opacity(0.4) : .black)
+                    .frame(width: 26, height: 26)
+                    .background(Circle().fill(.white.opacity(empty ? 0.12 : 1)))
+            }
+            .buttonStyle(IslandPressStyle())
+            .disabled(empty)
+            .help("Send (Return)")
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 6)
+        .frame(height: 38)
+        .background(Capsule().fill(.white.opacity(0.09)))
+        .overlay(Capsule().strokeBorder(LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing).opacity(0.8), lineWidth: 1))
+        .onAppear {
+            // The window gets the keyboard a moment after this appears.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { focused = true }
         }
     }
 }
@@ -116,7 +166,7 @@ public struct JarvisLogo: View {
         self.colors = colors
     }
 
-    private var still: Bool { phase == .answer || phase == .confirm }
+    private var still: Bool { phase == .answer || phase == .confirm || phase == .typing }
 
     public var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 60, paused: still)) { context in

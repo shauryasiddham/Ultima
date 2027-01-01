@@ -25,6 +25,8 @@ import Assistant
 ///   --assistant-demo PHASE       show Jarvis in the island: listening, thinking, answer or confirm
 ///   --screen-test FILE|read      log what Jarvis sees of the app in front, or play back steps from a JSON list of
 ///                                replies (no Claude; anything that would ask first is answered "no")
+///   --dictation-test DIR         run the recordings (.caf) in a folder through the old and new dictation, log both, quit
+///   --type-test TEXT             open Jarvis's text box, type TEXT into it, log who has the keyboard, then send it
 ///   --fan-test                   run the supervised fan-control test and print the result
 ///   --autoquit-test BUNDLE_ID    pretend an hour passed and run that one app's auto-quit rule
 ///   --onboarding-step N          open the welcome tour at step N (with --show-onboarding)
@@ -33,7 +35,7 @@ import Assistant
 enum DevHooks {
     static let args = ProcessInfo.processInfo.arguments
     static var isActive: Bool {
-        args.contains { $0.hasPrefix("--show-") || ["--snapshot", "--island-demo", "--expand-island", "--ask", "--fan-test", "--autoquit-test", "--hud", "--device-demo", "--cleaning-demo", "--island-page", "--assistant", "--assistant-demo", "--fullscreen-test", "--hud-fullscreen-test", "--page-test", "--mic-test", "--stress", "--screen-test"].contains($0) }
+        args.contains { $0.hasPrefix("--show-") || ["--snapshot", "--island-demo", "--expand-island", "--ask", "--fan-test", "--autoquit-test", "--hud", "--device-demo", "--cleaning-demo", "--island-page", "--assistant", "--assistant-demo", "--fullscreen-test", "--hud-fullscreen-test", "--page-test", "--mic-test", "--stress", "--screen-test", "--dictation-test", "--type-test"].contains($0) }
     }
 
     static func value(_ flag: String) -> String? {
@@ -115,7 +117,7 @@ enum DevHooks {
             delay += Double(value("--wait").flatMap(Double.init) ?? 8)
         }
         if let phase = value("--assistant-demo") {
-            let p: IslandModel.AssistantState.Phase = ["listening": .listening, "thinking": .thinking, "confirm": .confirm][phase] ?? .answer
+            let p: IslandModel.AssistantState.Phase = ["typing": .typing, "listening": .listening, "thinking": .thinking, "confirm": .confirm][phase] ?? .answer
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { app.jarvis.preview(p) }
             delay += 1.0
         }
@@ -131,6 +133,22 @@ enum DevHooks {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 app.jarvis.testScreen(script: script, log: { FileHandle.standardError.write(($0 + "\n").data(using: .utf8)!) }) { NSApp.terminate(nil) }
             }
+        }
+        let note: (String) -> Void = { FileHandle.standardError.write(($0 + "\n").data(using: .utf8)!) }
+        if let dir = value("--dictation-test") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { app.jarvis.testDictation(dir, log: note) { NSApp.terminate(nil) } }
+        }
+        if let text = value("--type-test") {
+            let steps: [(Double, String, () -> Void)] = [
+                (1.5, "before", { app.jarvis.startTyping() }),
+                (2.5, "open", { app.island.testType(text, enter: false) }),
+                (4.5, "typed: \(text)", { app.island.testType("", enter: true) }),
+                (5.0, "sent", {}), (6.5, "after", {}),
+            ]
+            for (t, name, act) in steps {
+                DispatchQueue.main.asyncAfter(deadline: .now() + t) { note("\(name): \(app.island.typingState)"); act() }
+            }
+            delay = max(delay, 2.4)
         }
         if args.contains("--fan-test") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
