@@ -44,6 +44,8 @@ public struct AssistantPlan: Equatable, Sendable {
     /// Reads Claude Code's `--output-format json` envelope (uses `structured_output`, or `result` as JSON or text).
     public static func decode(claudeEnvelope data: Data) -> AssistantPlan? {
         guard let env = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        // "Failed to authenticate…" arrives looking like an answer. It isn't one.
+        if env["is_error"] as? Bool == true { return nil }
         if let structured = env["structured_output"], let d = try? JSONSerialization.data(withJSONObject: structured),
            let plan = decode(planJSON: d) { return plan }
         if let result = env["result"] as? String {
@@ -123,6 +125,17 @@ public enum ActionCatalog {
         Spec(name: "copy_text", args: "text", summary: "Put text on the clipboard", risky: false),
         Spec(name: "show_island", args: "page home|controls|apps", summary: "Open the island on a page", risky: false),
         Spec(name: "tell", args: "what time|date|battery|volume|brightness|apps|wifi", summary: "Look up a fact about the Mac and say it", risky: false),
+        Spec(name: "use_mac", args: "task (a full description of the goal, with every name, text and detail needed)", summary: "Operate any app or website like a person would: look at the screen, click, type, scroll, use menus. For anything the other actions can't do", risky: false),
+        Spec(name: "write_email", args: "to (name or address, optional), subject, body", summary: "Open a new email, filled in and ready to check. Does not send it", risky: false),
+        Spec(name: "send_message", args: "to (contact name, phone number or email), text", summary: "Send a text with the Messages app", risky: true),
+        Spec(name: "new_folder", args: "name, folder (where; default desktop)", summary: "Make a folder", risky: false),
+        Spec(name: "rename_file", args: "name, new_name, folder (optional)", summary: "Rename a file or folder", risky: false),
+        Spec(name: "move_file", args: "name, to (folder), folder (where it is now, optional)", summary: "Move a file or folder", risky: false),
+        Spec(name: "copy_file", args: "name, to (folder), folder (where it is now, optional)", summary: "Copy a file or folder", risky: false),
+        Spec(name: "trash_file", args: "name, folder (optional)", summary: "Move a file or folder to the Trash", risky: true),
+        Spec(name: "show_file", args: "name, folder (optional)", summary: "Show a file in Finder", risky: false),
+        Spec(name: "list_folder", args: "folder", summary: "Say what's in a folder", risky: false),
+        Spec(name: "undo_files", args: "", summary: "Undo the last file rename, move, copy or new folder", risky: false),
         Spec(name: "empty_trash", args: "", summary: "Empty the Trash", risky: true),
         Spec(name: "restart", args: "", summary: "Restart the Mac", risky: true),
         Spec(name: "shut_down", args: "", summary: "Shut down the Mac", risky: true),
@@ -273,6 +286,9 @@ public enum QuickIntent {
         if matches(t, ["forget everything", "forget what you know", "clear your memory"]) {
             return AssistantPlan(say: "", actions: [.init("forget_memory")])
         }
+
+        // Files
+        if matches(t, ["undo that", "undo the move", "undo the rename", "put it back", "move it back"]) { return AssistantPlan(say: "", actions: [.init("undo_files")]) }
 
         // Folders and apps
         if let target = after(t, ["open ", "launch ", "start ", "show me ", "show ", "go to ", "switch to "]) {

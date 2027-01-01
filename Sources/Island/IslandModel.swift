@@ -71,7 +71,7 @@ public final class IslandModel: ObservableObject {
         public var phase: Phase
         /// What you said (live while listening).
         public var transcript: String
-        /// What Jarvis says back, or the question it asks before a risky action.
+        /// What Jarvis says back, the question it asks before a risky action, or what it's busy with (thinking).
         public var reply: String
         /// Things it just did ("Volume 30%", "Opened Safari"), shown as small chips.
         public var done: [String]
@@ -169,7 +169,7 @@ public final class IslandModel: ObservableObject {
     @Published var redrawToken = 0
     @Published public internal(set) var cleaning: Cleaning?
     @Published public private(set) var assistant: AssistantState?
-    /// The microphone level while Jarvis listens. Separate, so only the orb redraws 20 times a second.
+    /// The microphone level while Jarvis listens. Separate, so only the logo redraws 20 times a second.
     public let voice = VoiceLevel()
     /// Answers the confirm question (set by the assistant).
     public var assistantAnswer: (Bool) -> Void = { _ in }
@@ -758,7 +758,7 @@ final class DownloadsSource {
     }
 }
 
-/// Microphone level for Jarvis's orb and waveform (0…1), plus a short history for the bars.
+/// Microphone level for Jarvis's logo and waveform (0…1), plus a short history for the bars.
 public final class VoiceLevel: ObservableObject {
     @Published public private(set) var level: Double = 0
     @Published public private(set) var history: [Double] = Array(repeating: 0, count: 18)

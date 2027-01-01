@@ -20,6 +20,7 @@ public final class Assistant: ObservableObject {
     @Published public private(set) var busy = false
     @Published public private(set) var lastProblem: String?
     public let memory = AssistantMemory()
+    public let claude = ClaudeAccount()
 
     private let model: IslandModel
     private let key = TalkKey()
@@ -28,10 +29,14 @@ public final class Assistant: ObservableObject {
     private let brain = Brain()
     private let executor: Executor
     private var hideWork: DispatchWorkItem?
-    private var pending: (actions: [AssistantAction], said: String, heard: String)?
+    /// A "Should I?" waiting for yes or no. Always answered: no answer counts as no.
+    private var pending: ((Bool) -> Void)?
+    private let agent = ScreenAgent()
+    /// Goes up with every new request, so leftovers of an older one can tell they're no longer wanted.
+    private var job = 0
     private var listening = false
     /// False for test launches: no microphone or speech prompts.
-    public var allowPrompts = true
+    public var allowPrompts = true { didSet { executor.allowPrompts = allowPrompts } }
 
     public init(model: IslandModel, controls: SystemControls) {
         self.model = model
@@ -101,7 +106,8 @@ public final class Assistant: ObservableObject {
         guard enabled, allowPrompts, !listening else { return }
         Shortcuts.warm()
         speaker.stop()
-        brain.cancel()
+        // Talking over Jarvis stops what it's doing, unless it just asked you something.
+        if pending == nil { stopWork() }
         hideWork?.cancel()
         guard SpeechListener.hasAccess else {
             requestAccess { [weak self] ok in
@@ -156,7 +162,23 @@ public final class Assistant: ObservableObject {
         listening = false
         listener.cancel()
         model.voice.reset()
+        answerPending(false)
         model.setAssistant(nil)
+    }
+
+    /// Drops whatever is running: thinking, clicking, waiting.
+    private func stopWork() {
+        job += 1
+        busy = false
+        brain.cancel()
+        agent.cancel()
+        answerPending(false)
+    }
+
+    private func answerPending(_ yes: Bool) {
+        let p = pending
+        pending = nil
+        p?(yes)
     }
 
     // MARK: Understanding and doing
@@ -178,69 +200,175 @@ public final class Assistant: ObservableObject {
             let t = text.lowercased()
             if ["yes", "yeah", "yep", "do it", "go ahead", "sure", "ok", "okay", "confirm"].contains(where: { t.hasPrefix($0) }) { resolvePending(true); return }
             if ["no", "nope", "cancel", "stop", "don't", "never mind"].contains(where: { t.hasPrefix($0) }) { resolvePending(false); return }
-            pending = nil
+        }
+        stopWork()
+        if ["stop", "cancel", "never mind", "nevermind", "stop it"].contains(text.lowercased().trimmingCharacters(in: .punctuationCharacters)) {
+            showAnswer(heard: "", say: "Stopped.", done: [], speak: false, hideAfter: 1.6)
+            return
         }
         if let plan = QuickIntent.parse(text) {
             carryOut(plan, heard: text)
             return
         }
         busy = true
+        hideWork?.cancel()
         model.setAssistant(.init(phase: .thinking, transcript: text))
         let front = NSWorkspace.shared.frontmostApplication?.localizedName
         let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.compactMap(\.localizedName)
         let ctx = Brain.Context(frontApp: front, runningApps: apps, facts: memory.facts, recent: memory.recent, extra: "")
+        let me = job
         brain.think(text, context: ctx) { [weak self] result in
-            guard let self else { return }
+            guard let self, self.job == me else { return }
             self.busy = false
             switch result {
             case .success(let plan): self.carryOut(plan, heard: text)
-            case .failure(let e): self.showAnswer(heard: text, say: e.message, done: [], speak: true)
+            case .failure(let e): self.explain(e, heard: text)
             }
         }
+    }
+
+    /// Says what went wrong, or offers to sign in to Claude again and then carries on with the request.
+    private func explain(_ e: Brain.BrainError, heard: String) {
+        guard e.signIn else { showAnswer(heard: heard, say: e.message, done: [], speak: true); return }
+        claude.markSignedOut()
+        let me = job
+        ask("\(e.message) Open the sign-in page?", heard: heard, chips: []) { [weak self] yes in
+            guard let self, self.job == me else { return }
+            guard yes else { self.showAnswer(heard: heard, say: "Okay. You can sign in from Settings, Jarvis.", done: [], speak: false); return }
+            self.claude.signIn { ok in
+                guard self.job == me, !self.listening else { return }
+                if ok { self.handle(heard, spoken: false) }
+                else { self.showAnswer(heard: heard, say: self.claude.problem ?? "The sign-in didn't finish.", done: [], speak: false) }
+            }
+            self.showAnswer(heard: "", say: "I've opened Claude's sign-in page in your browser. Click Authorize there and I'll carry on.", done: [], speak: true, hideAfter: 8)
+        }
+    }
+
+    /// Shows a "Should I?" in the island.
+    private func ask(_ question: String, heard: String, chips: [String], answer: @escaping (Bool) -> Void) {
+        pending = answer
+        Haptics.tick()
+        model.setAssistant(.init(phase: .confirm, transcript: heard, reply: question, done: chips))
+        if speakReplies { speaker.say(Self.spoken(question)) }
+        scheduleHide(after: 30)
     }
 
     private func carryOut(_ plan: AssistantPlan, heard: String) {
         if let fact = plan.remember { memory.remember(fact) }
         let known = plan.actions.filter { ActionCatalog.spec($0.name) != nil }
-        let safe = known.prefix { !ActionCatalog.isRisky($0) }
-        let rest = Array(known.dropFirst(safe.count))
+        // Working in an app can take a while, so say the reply up front instead of at the end.
+        var say = plan.say
+        if known.contains(where: { $0.name == "use_mac" }) {
+            if speakReplies, !say.isEmpty { speaker.say(Self.spoken(say)) }
+            say = ""
+        }
+        next(known[...], Progress(heard: heard, say: say))
+    }
+
+    /// What one request has done so far.
+    private struct Progress {
+        var heard: String
+        var say: String
         var chips: [String] = []
         var extra: [String] = []
-        for a in safe {
-            let o = executor.run(a)
-            if let c = o.chip, !o.failed { chips.append(c) }
-            if let s = o.say { extra.append(s) }
-        }
-        var say = plan.say
-        if !extra.isEmpty { say = ([say] + extra).filter { !$0.isEmpty }.joined(separator: " ") }
-        if let first = rest.first {
-            pending = (rest, say, heard)
-            let question = rest.count == 1 ? executor.label(first) : "\(executor.label(first)) (and \(rest.count - 1) more)"
-            Haptics.tick()
-            model.setAssistant(.init(phase: .confirm, transcript: heard, reply: question, done: chips))
-            if speakReplies { speaker.say(question) }
-            scheduleHide(after: 20)
+    }
+
+    /// Carries out the steps one after another; each finishes before the next starts.
+    private func next(_ actions: ArraySlice<AssistantAction>, _ p: Progress) {
+        guard let a = actions.first else {
+            busy = false
+            var say = ([p.say] + p.extra).filter { !$0.isEmpty }.joined(separator: " ")
+            if say.isEmpty && p.chips.isEmpty { say = "Done." }
+            showAnswer(heard: p.heard, say: say, done: p.chips, speak: true)
             return
         }
-        if say.isEmpty { say = chips.isEmpty ? "Done." : "" }
-        showAnswer(heard: heard, say: say, done: chips, speak: true)
+        let me = job
+        let rest = actions.dropFirst()
+        busy = true
+
+        func finish(_ o: Executor.Outcome) {
+            guard job == me else { return }
+            var p = p
+            if let c = o.chip, !o.failed { p.chips.append(c) }
+            if let s = o.say {
+                // The planned reply assumed it would work.
+                if o.failed { p.say = "" }
+                p.extra.append(s)
+            }
+            // Later steps usually build on earlier ones, so a failure ends it.
+            next(o.failed ? [] : rest, p)
+        }
+
+        if a.name == "use_mac" {
+            useMac(a["task"] ?? p.heard, p) { finish($0) }
+        } else if ActionCatalog.isRisky(a) {
+            executor.prepare(a) { [weak self] r in
+                guard let self, self.job == me else { return }
+                switch r {
+                case .failure(let e): finish(.init(say: e.message, failed: true))
+                case .success(let (question, action)):
+                    self.ask(question, heard: p.heard, chips: p.chips) { [weak self] yes in
+                        guard let self, self.job == me else { return }
+                        guard yes else {
+                            self.busy = false
+                            self.showAnswer(heard: p.heard, say: "Okay, I won't.", done: p.chips, speak: true, hideAfter: 2)
+                            return
+                        }
+                        self.working(p.heard, "")
+                        self.executor.perform(action, done: finish)
+                    }
+                }
+            }
+        } else {
+            executor.perform(a, done: finish)
+        }
+    }
+
+    private func working(_ heard: String, _ status: String) {
+        hideWork?.cancel()
+        model.setAssistant(.init(phase: .thinking, transcript: heard, reply: status))
+    }
+
+    /// Clicks and types in whatever app the task needs, showing each step in the island.
+    private func useMac(_ task: String, _ p: Progress, done: @escaping (Executor.Outcome) -> Void) {
+        guard AXIsProcessTrusted() else {
+            done(.init(say: "To use your apps I need Accessibility. Turn on Ultima in System Settings, Privacy and Security, Accessibility.", failed: true))
+            return
+        }
+        let me = job
+        working(p.heard, "Looking at your screen…")
+        agent.onStatus = { [weak self] s in
+            guard let self, self.job == me, !self.listening, self.pending == nil else { return }
+            self.working(p.heard, s)
+        }
+        agent.confirm = { [weak self] question, answer in
+            guard let self, self.job == me else { answer(false); return }
+            self.ask(question, heard: p.heard, chips: p.chips) { [weak self] yes in
+                if yes { self?.working(p.heard, "Carrying on…") }
+                answer(yes)
+            }
+        }
+        let name = brain.model.rawValue
+        agent.start(task, makeMind: { ClaudeSession(model: name, system: ScreenAgent.instructions) }) { [weak self] ending in
+            guard let self, self.job == me else { return }
+            switch ending {
+            case .finished(let say): done(.init(say: say))
+            case .stopped:
+                self.stopWork()
+                self.showAnswer(heard: p.heard, say: "Stopped.", done: p.chips, speak: false, hideAfter: 2)
+            case .failed(let e) where e.signIn:
+                self.busy = false
+                self.explain(e, heard: p.heard)
+            case .failed(let e): done(.init(say: e.message, failed: true))
+            }
+        }
     }
 
     private func resolvePending(_ yes: Bool) {
-        guard let p = pending else { model.setAssistant(nil); return }
-        pending = nil
-        guard yes else {
-            showAnswer(heard: p.heard, say: "Okay, I won't.", done: [], speak: true, hideAfter: 2)
-            return
-        }
-        var chips: [String] = []
-        var extra: [String] = []
-        for a in p.actions {
-            let o = executor.run(a)
-            if let c = o.chip, !o.failed { chips.append(c) }
-            if let s = o.say { extra.append(s) }
-        }
-        showAnswer(heard: p.heard, say: extra.isEmpty ? "Done." : extra.joined(separator: " "), done: chips, speak: true)
+        guard pending != nil else { model.setAssistant(nil); return }
+        speaker.stop()
+        hideWork?.cancel()
+        answerPending(yes)
     }
 
     private func showAnswer(heard: String, say: String, done: [String], speak: Bool, hideAfter: TimeInterval? = nil) {
@@ -255,8 +383,9 @@ public final class Assistant: ObservableObject {
     private func scheduleHide(after seconds: TimeInterval) {
         hideWork?.cancel()
         let w = DispatchWorkItem { [weak self] in
-            guard let self, !self.listening, !self.busy else { return }
-            self.pending = nil
+            guard let self, !self.listening else { return }
+            if self.pending != nil { self.resolvePending(false); return }
+            guard !self.busy else { return }
             self.model.setAssistant(nil)
         }
         hideWork = w
@@ -278,8 +407,24 @@ public final class Assistant: ObservableObject {
         key.stop()
         listener.cancel()
         speaker.stop()
-        brain.cancel()
+        stopWork()
+        claude.cancelSignIn()
     }
+
+    /// Test launches: reads the app in front and logs what Jarvis would see, or plays back fixed steps
+    /// (a JSON list of replies) without asking Claude.
+    public func testScreen(script: [String]?, log: @escaping (String) -> Void, done: @escaping () -> Void) {
+        agent.log = log
+        agent.onStatus = { log("status: \($0)") }
+        agent.confirm = { q, answer in log("asks: \(q) (test answers no)"); answer(false) }
+        agent.start("test", makeMind: { ScriptedMind(script ?? [], log: log) }) { ending in
+            log("ended: \(ending)")
+            done()
+        }
+    }
+
+    /// Test launches: log every step of real requests.
+    public func logSteps(_ log: @escaping (String) -> Void) { agent.log = log }
 
     /// Screenshots only.
     public func preview(_ phase: IslandModel.AssistantState.Phase) {
@@ -289,7 +434,7 @@ public final class Assistant: ObservableObject {
             for (i, v) in [0.2, 0.6, 0.9, 0.5, 0.7, 0.3, 0.8, 0.6, 0.4, 0.9, 0.5, 0.7].enumerated() {
                 DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.05) { [weak model] in model?.voice.push(v) }
             }
-        case .thinking: model.setAssistant(.init(phase: .thinking, transcript: "Close everything except Safari"))
+        case .thinking: model.setAssistant(.init(phase: .thinking, transcript: "Make a note with my shopping list", reply: "Opening Notes"))
         case .answer: model.setAssistant(.init(phase: .answer, transcript: "Put Safari on the left and turn it down",
                                                reply: "Safari's on the left, and I've turned the volume down a touch.",
                                                done: ["Window left", "Quieter"]))

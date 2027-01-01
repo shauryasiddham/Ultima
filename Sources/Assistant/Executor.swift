@@ -23,6 +23,52 @@ final class Executor {
     let controls: SystemControls
     let model: IslandModel
     var hooks = Hooks()
+    let files = FileWork()
+    var allowPrompts = true
+
+    /// Works out the question for a risky action, looking up exactly who or what it's about, and returns the
+    /// action to run if the answer is yes. Calls back on the main thread.
+    func prepare(_ a: AssistantAction, done: @escaping (Result<(question: String, action: AssistantAction), Brain.BrainError>) -> Void) {
+        switch a.name {
+        case "send_message":
+            let text = (a["text"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { done(.failure(.init("What should the message say?", tryApple: false))); return }
+            Messaging.find(a["to"] ?? "", .phone, allowPrompts: allowPrompts) { r in
+                done(r.map { p in
+                    let who = p.name == p.address ? p.name : "\(p.name) (\(p.address))"
+                    return ("Text \(who): “\(text)”?", AssistantAction("send_message", ["name": p.name, "address": p.address, "text": text]))
+                })
+            }
+        case "trash_file": files.trashQuestion(a, done: done)
+        default: done(.success((label(a), a)))
+        }
+    }
+
+    /// Runs any action except use_mac, calling back on the main thread when it's finished.
+    func perform(_ a: AssistantAction, done: @escaping (Outcome) -> Void) {
+        if FileWork.names.contains(a.name) { files.run(a, done: done); return }
+        switch a.name {
+        case "send_message":
+            guard let address = a["address"], let text = a["text"] else { done(Outcome(failed: true)); return }
+            Messaging.send(text, to: .init(name: a["name"] ?? address, address: address), done: done)
+        case "write_email":
+            let open = { (p: Messaging.Person?, note: String?) in
+                let ok = Messaging.compose(to: p?.address, subject: a["subject"] ?? "", body: a["body"] ?? "")
+                // Give the mail app a moment, in case the next step works in it.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { done(ok ? Outcome(chip: "Email ready", say: note) : Outcome(say: "I couldn't open your mail app.", failed: true)) }
+            }
+            guard let to = a["to"], !to.isEmpty else { open(nil, nil); return }
+            Messaging.find(to, .email, allowPrompts: allowPrompts) { r in
+                switch r {
+                case .success(let p): open(p, nil)
+                case .failure(let e): open(nil, e.message + " I've left the address empty.")
+                }
+            }
+        case "run_shortcut":
+            Shortcuts.ready { done(self.run(a)) }
+        default: done(run(a))
+        }
+    }
 
     init(controls: SystemControls, model: IslandModel) {
         self.controls = controls
@@ -76,13 +122,7 @@ final class Executor {
             if controls.micMuted != flag() { controls.toggleMic() }
             return Outcome(chip: flag() ? "Mic off" : "Mic on")
         case "open_app":
-            guard let name = a["app"], let url = Apps.find(name) else { return Outcome(say: "I couldn't find an app called \(a["app"] ?? "that").", failed: true) }
-            if let running = NSWorkspace.shared.runningApplications.first(where: { $0.bundleURL == url }) {
-                running.unhide()
-                running.activate()
-            } else {
-                NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
-            }
+            guard let name = a["app"], let url = Apps.open(name) else { return Outcome(say: "I couldn't find an app called \(a["app"] ?? "that").", failed: true) }
             return Outcome(chip: "Opened \(Apps.displayName(url))")
         case "quit_app":
             guard let app = Apps.running(a["app"] ?? "") else { return Outcome(say: "\(a["app"]?.capitalized ?? "That app") isn't open.", failed: true) }
@@ -133,13 +173,9 @@ final class Executor {
             case "home": url = home
             default: url = URL(fileURLWithPath: (f as NSString).expandingTildeInPath)
             }
-            guard !url.path.contains("/Photos Taken") else { return Outcome(say: "I'm not allowed to open that folder.", failed: true) }
+            guard !ScreenSafety.isProtected(url.path) else { return Outcome(say: "I'm not allowed to open that folder.", failed: true) }
             NSWorkspace.shared.open(url)
             return Outcome(chip: "Opened \(url.lastPathComponent)")
-        case "find_file":
-            guard let name = a["name"], let file = Files.find(name) else { return Outcome(say: "I couldn't find a file called \(a["name"] ?? "that").", failed: true) }
-            NSWorkspace.shared.open(file)
-            return Outcome(chip: "Opened \(file.lastPathComponent)")
         case "dark_mode":
             SystemToggles.setDarkMode(flag())
             return Outcome(chip: flag() ? "Dark mode" : "Light mode")
@@ -272,22 +308,21 @@ enum Apps {
         return best?.0
     }
 
-    static func displayName(_ url: URL) -> String { url.deletingPathExtension().lastPathComponent }
-}
-
-// MARK: - Files (Spotlight, never inside the protected "Photos Taken" folder)
-
-enum Files {
-    static func find(_ name: String) -> URL? {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        guard let out = Shell.output("/usr/bin/mdfind", ["-onlyin", home, "-name", name]) else { return nil }
-        let paths = out.split(separator: "\n").map(String.init).filter {
-            !$0.contains("/Photos Taken") && !$0.contains("/Library/") && !$0.contains("/.") && !$0.contains("/node_modules/")
-        }
-        let lower = name.lowercased()
-        let exact = paths.first { (($0 as NSString).lastPathComponent as NSString).deletingPathExtension.lowercased() == lower }
-        return (exact ?? paths.sorted { $0.count < $1.count }.first).map { URL(fileURLWithPath: $0) }
+    /// Opens an app or brings it forward (even if all its windows are closed), and returns where it lives.
+    static func open(_ name: String) -> URL? {
+        guard let url = find(name) else { return nil }
+        NSWorkspace.shared.runningApplications.first { $0.bundleURL == url }?.unhide()
+        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+        return url
     }
+
+    static func sameApp(_ app: NSRunningApplication, _ name: String) -> Bool {
+        let n = (aliases[name.lowercased()] ?? name).lowercased(), real = (app.localizedName ?? "").lowercased()
+        let file = app.bundleURL.map { displayName($0).lowercased() } ?? ""
+        return real.contains(n) || file.contains(n)
+    }
+
+    static func displayName(_ url: URL) -> String { url.deletingPathExtension().lastPathComponent }
 }
 
 // MARK: - Shortcuts
@@ -308,6 +343,15 @@ enum Shortcuts {
     private static func load() -> [String] {
         guard let out = Shell.output("/usr/bin/shortcuts", ["list"]) else { return [] }
         return out.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
+    /// Calls back on the main thread once the list is there, without making the island wait for it.
+    static func ready(_ done: @escaping () -> Void) {
+        guard cached.isEmpty else { done(); return }
+        queue.async {
+            let list = load()
+            DispatchQueue.main.async { if !list.isEmpty { cached = list }; done() }
+        }
     }
 
     static func match(_ name: String) -> String? {

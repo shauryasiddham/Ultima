@@ -2,21 +2,27 @@ import SwiftUI
 import ApplicationServices
 import DesignSystem
 import Assistant
+import Island
 
 /// Settings › Jarvis: talk key, voice, brain, permissions and memory.
 struct JarvisPane: View {
     @ObservedObject var jarvis: Assistant
     @ObservedObject var memory: AssistantMemory
+    @ObservedObject var claude: ClaudeAccount
+    @ObservedObject var appearance: IslandAppearance
     let applyAccessibility: () -> Void
     let requestAccessibility: () -> Void
     @State private var voices: [(id: String, name: String)] = []
     @State private var micOK = false
     @State private var axOK = false
+    @State private var screenOK = false
     @State private var confirmClear = false
 
-    init(jarvis: Assistant, applyAccessibility: @escaping () -> Void, requestAccessibility: @escaping () -> Void) {
+    init(jarvis: Assistant, appearance: IslandAppearance, applyAccessibility: @escaping () -> Void, requestAccessibility: @escaping () -> Void) {
         self.jarvis = jarvis
         memory = jarvis.memory
+        claude = jarvis.claude
+        self.appearance = appearance
         self.applyAccessibility = applyAccessibility
         self.requestAccessibility = requestAccessibility
     }
@@ -37,16 +43,49 @@ struct JarvisPane: View {
                     : "Hold \(jarvis.talkKey.short), speak, and let go. A quick tap does nothing, so the key still works normally. You can also type a request in the command bar and press Tab.")
             }
 
+            Section {
+                HStack(spacing: Space.m) {
+                    ForEach(JarvisLogo.Style.allCases) { logoTile($0) }
+                }
+                .padding(.vertical, Space.xs)
+            } header: {
+                Text("Logo")
+            } footer: {
+                FormNote("Uses your island colours. Point at one to see it move.")
+            }
+
             Section("Permissions") {
                 status("Microphone and speech recognition", ok: micOK,
                        button: "Allow…") { jarvis.requestAccess { ok in micOK = ok } }
                 if let problem = jarvis.lastProblem { FormNote(problem) }
-                status("Accessibility (to notice your talk key)", ok: axOK, button: "Allow…") { requestAccessibility() }
-                FormNote("Jarvis only listens while you hold the key. Speech is turned into text on this Mac when it can be.")
+                status("Accessibility (your talk key, and clicking and typing for you)", ok: axOK, button: "Allow…") { requestAccessibility() }
+                status("Screen Recording (to see apps without labelled buttons)", ok: screenOK, button: "Allow…") {
+                    // The first time macOS shows its own prompt; after that only System Settings can change it.
+                    if !CGRequestScreenCaptureAccess() {
+                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
+                    }
+                }
+                FormNote("Jarvis only listens while you hold the key, and only looks at your screen while doing something you asked for. Screen Recording is optional; after allowing it, macOS may ask to reopen Ultima.")
             }
 
             Section {
-                status("Claude (for anything that isn't a quick command)", ok: jarvis.claudeReady, button: nil) {}
+                LabeledContent("Claude (your subscription)") {
+                    switch claude.state {
+                    case .signedIn: Label("Signed in", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                    case .signedOut: Button("Sign In…") { claude.signIn() }
+                    case .signingIn:
+                        HStack(spacing: Space.s) {
+                            ProgressView().controlSize(.small)
+                            Text("Waiting for your browser…").foregroundStyle(Palette.textSecondary)
+                            Button("Cancel") { claude.cancelSignIn() }
+                        }
+                    case .notInstalled: Label("Not installed", systemImage: "xmark.circle").foregroundStyle(Palette.textSecondary)
+                    case .unknown: Text("Checking…").foregroundStyle(Palette.textSecondary)
+                    }
+                }
+                if claude.state == .signedOut {
+                    FormNote(claude.problem ?? "Your sign-in has run out, so Jarvis can only do quick commands. Click Sign In, then Authorize on the page that opens. No API key needed.")
+                }
                 Picker("Claude model", selection: $jarvis.smartModel) {
                     Text("Fast").tag(false)
                     Text("Smartest").tag(true)
@@ -54,13 +93,13 @@ struct JarvisPane: View {
                 .pickerStyle(.segmented)
                 status("Apple's on-device model (offline answers)", ok: jarvis.appleReady, button: nil) {}
                 if !jarvis.claudeReady {
-                    FormNote("Install Claude Code by pasting this into Terminal, then run “claude” once to sign in.")
+                    FormNote("Install Claude Code by pasting this into Terminal, then come back here to sign in.")
                     CommandToCopy(command: "curl -fsSL https://claude.ai/install.sh | bash")
                 }
             } header: {
                 Text("Brain")
             } footer: {
-                FormNote("Everyday requests (volume, brightness, apps, windows, timers, music, Wi‑Fi…) run instantly on this Mac. Anything else goes to Claude using your Claude subscription, no API keys. Claude can only choose from Ultima's fixed list of actions; it can't run scripts. Quitting all apps, emptying the Trash, restarting, shutting down and logging out always ask first. Fast answers in about 3 seconds; Smartest takes a little longer.")
+                FormNote("Everyday requests (volume, brightness, apps, windows, timers, music, Wi‑Fi…) run instantly on this Mac. Anything else goes to Claude using your Claude subscription, no API keys. For jobs inside an app or website, the buttons and text of the app in front (and sometimes a picture of its window) go to Claude while it works. Press Esc or your talk key to stop it. Jarvis always asks before sending, deleting, buying, submitting or running Terminal commands, never types passwords, and never touches Photos Taken. Fast answers in about 3 seconds; Smartest takes a little longer.")
             }
 
             Section("Voice") {
@@ -100,7 +139,7 @@ struct JarvisPane: View {
                 FormNote("Kept only on this Mac. Jarvis also remembers the last few minutes of conversation so follow-ups like “turn it up more” work. Facts and the recent conversation are included when a request goes to Claude.")
             }
         }
-        .onAppear(perform: refresh)
+        .onAppear { refresh(); claude.refresh() }
         .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in refresh() }
     }
 
@@ -108,6 +147,25 @@ struct JarvisPane: View {
         if voices.isEmpty { voices = Assistant.voices() }
         micOK = jarvis.hasMicAccess
         axOK = AXIsProcessTrusted()
+        screenOK = CGPreflightScreenCaptureAccess()
+    }
+
+    private func logoTile(_ style: JarvisLogo.Style) -> some View {
+        let chosen = appearance.jarvisLogo == style
+        return Button { appearance.jarvisLogo = style } label: {
+            VStack(spacing: Space.s) {
+                LogoPreview(style: style, colors: [appearance.startColor, appearance.endColor])
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 84)
+                    .background(RoundedRectangle(cornerRadius: Radius.medium, style: .continuous).fill(.black))
+                    .overlay(RoundedRectangle(cornerRadius: Radius.medium, style: .continuous)
+                        .strokeBorder(chosen ? Color.accentColor : Color.white.opacity(0.1), lineWidth: chosen ? 2.5 : 1))
+                Text(style.title).font(.system(size: 12, weight: chosen ? .semibold : .regular))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 
     @ViewBuilder
@@ -121,5 +179,21 @@ struct JarvisPane: View {
                 Label("Not set up", systemImage: "xmark.circle").foregroundStyle(Palette.textSecondary)
             }
         }
+    }
+}
+
+/// One logo choice: still, and running while the pointer is over it.
+private struct LogoPreview: View {
+    let style: JarvisLogo.Style
+    let colors: [Color]
+    @StateObject private var voice = VoiceLevel()
+    @State private var hovering = false
+
+    var body: some View {
+        JarvisLogo(style: style, voice: voice, phase: hovering ? .thinking : .answer, colors: colors)
+            .frame(width: 52, height: 52)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .onHover { hovering = $0 }
     }
 }

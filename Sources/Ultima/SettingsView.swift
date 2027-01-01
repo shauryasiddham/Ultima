@@ -63,7 +63,7 @@ struct SettingsView: View {
                 case .controls: ControlsPane(controls: app.island.controls, applyAccessibility: { app.applyAccessibilityFeatures() },
                                              requestAccessibility: { app.requestAccessibility() },
                                              previewDevice: { app.island.previewDeviceAlert() })
-                case .jarvis: JarvisPane(jarvis: app.jarvis, applyAccessibility: { app.applyAccessibilityFeatures() },
+                case .jarvis: JarvisPane(jarvis: app.jarvis, appearance: app.island.appearance, applyAccessibility: { app.applyAccessibilityFeatures() },
                                          requestAccessibility: { app.requestAccessibility() })
                 case .fans: FansPane(fans: app.fans)
                 case .autoQuit: AutoQuitPane(manager: app.autoQuit, quitOnClose: app.quitOnClose) {

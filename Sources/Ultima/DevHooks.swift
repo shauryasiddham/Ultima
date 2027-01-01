@@ -23,6 +23,8 @@ import Assistant
 ///   --ask "question"             open the command bar and ask the AI (Tab)
 ///   --assistant "request"        give Jarvis a typed request (it really runs it; use harmless ones)
 ///   --assistant-demo PHASE       show Jarvis in the island: listening, thinking, answer or confirm
+///   --screen-test FILE|read      log what Jarvis sees of the app in front, or play back steps from a JSON list of
+///                                replies (no Claude; anything that would ask first is answered "no")
 ///   --fan-test                   run the supervised fan-control test and print the result
 ///   --autoquit-test BUNDLE_ID    pretend an hour passed and run that one app's auto-quit rule
 ///   --onboarding-step N          open the welcome tour at step N (with --show-onboarding)
@@ -31,7 +33,7 @@ import Assistant
 enum DevHooks {
     static let args = ProcessInfo.processInfo.arguments
     static var isActive: Bool {
-        args.contains { $0.hasPrefix("--show-") || ["--snapshot", "--island-demo", "--expand-island", "--ask", "--fan-test", "--autoquit-test", "--hud", "--device-demo", "--cleaning-demo", "--island-page", "--assistant", "--assistant-demo", "--fullscreen-test", "--hud-fullscreen-test", "--page-test", "--mic-test", "--stress"].contains($0) }
+        args.contains { $0.hasPrefix("--show-") || ["--snapshot", "--island-demo", "--expand-island", "--ask", "--fan-test", "--autoquit-test", "--hud", "--device-demo", "--cleaning-demo", "--island-page", "--assistant", "--assistant-demo", "--fullscreen-test", "--hud-fullscreen-test", "--page-test", "--mic-test", "--stress", "--screen-test"].contains($0) }
     }
 
     static func value(_ flag: String) -> String? {
@@ -118,8 +120,17 @@ enum DevHooks {
             delay += 1.0
         }
         if let q = value("--assistant") {
+            app.jarvis.logSteps { FileHandle.standardError.write(("jarvis: " + $0 + "\n").data(using: .utf8)!) }
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { app.jarvis.ask(q) }
             delay += Double(value("--wait").flatMap(Double.init) ?? 8)
+        }
+        if let file = value("--screen-test") {
+            let script = FileManager.default.contents(atPath: file)
+                .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [[String: Any]] }?
+                .compactMap { (try? JSONSerialization.data(withJSONObject: $0)).flatMap { String(data: $0, encoding: .utf8) } }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                app.jarvis.testScreen(script: script, log: { FileHandle.standardError.write(($0 + "\n").data(using: .utf8)!) }) { NSApp.terminate(nil) }
+            }
         }
         if args.contains("--fan-test") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {

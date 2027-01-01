@@ -184,6 +184,8 @@ public final class IslandAppearance: ObservableObject {
     @Published public var layout: [WidgetSlot] {
         didSet { if let d = try? JSONEncoder().encode(layout) { defaults.set(d, forKey: "islandLayout") } }
     }
+    /// Jarvis's logo (Settings › Jarvis).
+    @Published public var jarvisLogo: JarvisLogo.Style { didSet { defaults.set(jarvisLogo.rawValue, forKey: "jarvisLogo") } }
     /// Pages in the tab bar under the open island (Home is always there).
     @Published public var showControlsPage: Bool { didSet { defaults.set(showControlsPage, forKey: "islandControlsPage") } }
     @Published public var showAppsPage: Bool { didSet { defaults.set(showAppsPage, forKey: "islandAppsPage") } }
@@ -229,6 +231,7 @@ public final class IslandAppearance: ObservableObject {
         hudColor = HUDColor(rawValue: d.string(forKey: "islandHUDColor") ?? "") ?? .vivid
         hudShowsPercent = d.object(forKey: "islandHUDPercent") as? Bool ?? true
         hudDuration = d.object(forKey: "islandHUDDuration") as? Double ?? 1.6
+        jarvisLogo = JarvisLogo.Style(rawValue: d.string(forKey: "jarvisLogo") ?? "") ?? .reactor
         showControlsPage = d.object(forKey: "islandControlsPage") as? Bool ?? true
         showAppsPage = d.object(forKey: "islandAppsPage") as? Bool ?? true
         if let data = d.data(forKey: "islandLayout"), let saved = try? JSONDecoder().decode([WidgetSlot].self, from: data) {

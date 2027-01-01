@@ -468,7 +468,7 @@ struct IslandView: View {
     private var assistantWidget: some View {
         Button { model.actions.toggleAssistant() } label: {
             HStack(spacing: 12) {
-                JarvisOrb(voice: model.voice, phase: .answer, colors: [appearance.startColor, appearance.endColor])
+                JarvisLogo(style: appearance.jarvisLogo, voice: model.voice, phase: .answer, colors: [appearance.startColor, appearance.endColor])
                     .frame(width: 30, height: 30)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Ask Jarvis").font(.system(size: 13, weight: .semibold))

@@ -69,7 +69,13 @@ final class Brain {
     struct BrainError: Error {
         let message: String
         let tryApple: Bool
-        init(_ message: String, tryApple: Bool = true) { self.message = message; self.tryApple = tryApple }
+        /// The Claude sign-in has run out: offer to sign in again.
+        let signIn: Bool
+        init(_ message: String, tryApple: Bool = true, signIn: Bool = false) { self.message = message; self.tryApple = tryApple; self.signIn = signIn }
+    }
+
+    static func failure(from text: String) -> BrainError {
+        ClaudeCLI.isSignInProblem(text) ? BrainError("Your Claude sign-in has run out.", tryApple: false, signIn: true) : BrainError(friendly(text))
     }
 
     static func instructions(_ c: Context) -> String {
@@ -88,6 +94,12 @@ final class Brain {
         - For questions, answer in "say" (max 3 sentences) with no actions. Use "tell" for live facts about this Mac.
         - Actions marked [asks the user first] are confirmed by Ultima, so just include them; don't ask in "say".
         - If something isn't possible with these actions, say so briefly and suggest the closest thing.
+        - Prefer the specific actions; they're instant. Use "use_mac" only for what they can't do (working inside an app or \
+        website: making a note, filling in a page, playing a certain song, changing a setting). Put it last, give it the whole goal \
+        including any app to open, and don't add open_app or open_url before it.
+        - write_email only opens the email. If the user clearly asked to send it, follow it with use_mac: "Click Send on the new \
+        email that is open in Mail". Write message and email text in the user's own voice, not yours, and don't sign it as Jarvis.
+        - For files, pass the name as spoken. If you don't know where it is, leave "folder" out.
         - App names: use the app's real name (e.g. "Google Chrome", "Visual Studio Code", "System Settings").
         - If the user tells you a lasting fact or preference about themselves, put it in "remember".
         - Never invent results; "say" is spoken before the actions finish, so phrase it as what you're doing.
@@ -116,11 +128,7 @@ final class Brain {
                        "--json-schema", ActionCatalog.replySchema,
                        "--tools", "",                    // no file, shell or web tools: plans only
                        "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence"]
-        var env = ProcessInfo.processInfo.environment
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        env["PATH"] = [home + "/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"].joined(separator: ":")
-        env["NO_COLOR"] = "1"
-        p.environment = env
+        p.environment = ClaudeCLI.environment    // your subscription only, never an API key
         p.currentDirectoryURL = Self.workspace   // an empty folder, so it never sees your files
         let out = Pipe(), err = Pipe()
         p.standardOutput = out
@@ -143,7 +151,7 @@ final class Brain {
                     result = .failure(.init("Claude took too long. Try again?"))
                 } else {
                     let msg = (String(data: errData, encoding: .utf8) ?? "") + (String(data: data, encoding: .utf8) ?? "")
-                    result = .failure(.init(Self.friendly(msg)))
+                    result = .failure(Self.failure(from: msg))
                 }
             } catch {
                 result = .failure(.init("Couldn't start Claude."))
@@ -157,9 +165,6 @@ final class Brain {
 
     static func friendly(_ s: String) -> String {
         let l = s.lowercased()
-        if l.contains("login") || l.contains("log in") || l.contains("auth") || l.contains("credential") {
-            return "Claude needs you to sign in. Open Terminal, type claude, and follow the steps."
-        }
         if l.contains("limit") || l.contains("429") || l.contains("quota") { return "Claude says you've hit your usage limit for now." }
         if l.contains("network") || l.contains("enotfound") || l.contains("offline") || l.contains("connect") {
             return "I can't reach Claude. Are you online?"
