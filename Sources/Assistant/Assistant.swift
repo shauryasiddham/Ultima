@@ -307,9 +307,9 @@ public final class Assistant: ObservableObject {
     // MARK: Understanding and doing
 
     /// Typed requests (command bar Tab) come in here too.
-    public func ask(_ text: String) {
+    public func ask(_ text: String, spoken: Bool = false) {
         Shortcuts.warm()
-        handle(text, spoken: false)
+        handle(text, spoken: spoken)
     }
 
     private func handle(_ raw: String, spoken: Bool) {
@@ -329,7 +329,9 @@ public final class Assistant: ObservableObject {
             showAnswer(heard: "", say: "Stopped.", done: [], speak: false, hideAfter: 1.6)
             return
         }
-        if let plan = QuickIntent.parse(text) {
+        // An app nobody has heard of was probably misheard: Claude can work out which one was meant.
+        let misheard = { (p: AssistantPlan) in spoken && p.actions.contains { a in a["app"].map { Apps.find($0) == nil } ?? false } }
+        if let plan = QuickIntent.parse(text), !misheard(plan) {
             carryOut(plan, heard: text)
             return
         }

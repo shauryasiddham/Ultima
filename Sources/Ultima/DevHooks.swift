@@ -25,6 +25,7 @@ import Assistant
 ///   --assistant-demo PHASE       show Jarvis in the island: listening, thinking, answer or confirm
 ///   --screen-test FILE|read      log what Jarvis sees of the app in front, or play back steps from a JSON list of
 ///                                replies (no Claude; anything that would ask first is answered "no")
+///   --spoken                     with --assistant: treat the request as dictated (words may be misheard)
 ///   --dictation-test DIR         run the recordings (.caf) in a folder through the old and new dictation, log both, quit
 ///   --type-test TEXT             open Jarvis's text box, type TEXT into it, log who has the keyboard, then send it
 ///   --fan-test                   run the supervised fan-control test and print the result
@@ -123,7 +124,7 @@ enum DevHooks {
         }
         if let q = value("--assistant") {
             app.jarvis.logSteps { FileHandle.standardError.write(("jarvis: " + $0 + "\n").data(using: .utf8)!) }
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { app.jarvis.ask(q) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { app.jarvis.ask(q, spoken: args.contains("--spoken")) }
             delay += Double(value("--wait").flatMap(Double.init) ?? 8)
         }
         if let file = value("--screen-test") {
