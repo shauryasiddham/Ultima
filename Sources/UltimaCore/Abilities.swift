@@ -384,3 +384,84 @@ public enum SheetText {
         }.joined(separator: "\n")
     }
 }
+
+// MARK: - Asking first
+
+/// When Jarvis checks with you before acting (Settings › Jarvis › Asking first).
+public enum AskMode: String, CaseIterable, Identifiable, Sendable {
+    case never, risky, always
+    public var id: String { rawValue }
+    public var title: String {
+        switch self {
+        case .never: return "Never ask"
+        case .risky: return "Only risky steps"
+        case .always: return "Always ask"
+        }
+    }
+
+    /// Only looks or answers, so there's nothing to approve.
+    static let harmless: Set<String> = ["tell", "look_up", "show_visual", "read_screen", "read_file", "list_folder", "list_reminders", "show_me", "close_card", "show_island"]
+
+    /// The one question to ask before a plan starts, or nil. Risky steps have their own, more exact question later.
+    public func question(for actions: [AssistantAction]) -> String? {
+        guard self == .always else { return nil }
+        let todo = actions.filter { !Self.harmless.contains($0.name) && !ActionCatalog.isRisky($0) }.map(ActionCatalog.describe)
+        guard let first = todo.first else { return nil }
+        let text = todo.count == 1 ? first : todo.dropLast().joined(separator: ", ") + " and " + todo[todo.count - 1]
+        return text.prefix(1).uppercased() + text.dropFirst() + "?"
+    }
+}
+
+extension ActionCatalog {
+    /// An action in a few plain words, for asking: "open Safari".
+    public static func describe(_ a: AssistantAction) -> String {
+        func v(_ k: String, _ fallback: String = "it") -> String {
+            let s = (a[k] ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            return s.isEmpty ? fallback : s.count > 140 ? s.prefix(140) + "…" : s
+        }
+        let on = ["true", "yes", "on", "1", ""].contains((a["on"] ?? "").lowercased())
+        switch a.name {
+        case "set_volume": return "set the volume to \(v("percent").filter(\.isNumber))%"
+        case "change_volume": return "turn the volume \(v("direction", "up"))"
+        case "mute": return on ? "mute the sound" : "turn the sound on"
+        case "set_brightness": return "set the brightness to \(v("percent").filter(\.isNumber))%"
+        case "change_brightness": return "turn the brightness \(v("direction", "up"))"
+        case "set_keyboard_light": return "set the keyboard light to \(v("percent").filter(\.isNumber))%"
+        case "mic_mute": return on ? "mute the microphone" : "turn the microphone on"
+        case "open_app": return "open \(v("app"))"
+        case "quit_app": return "quit \(v("app"))"
+        case "hide_app": return "hide \(v("app"))"
+        case "arrange_window": return "move \(v("app", "the window")) to \(v("position", "full"))"
+        case "open_url": return "open \(v("url"))"
+        case "web_search": return "search the web for “\(v("query"))”"
+        case "open_folder": return "open the \(v("folder", "home")) folder"
+        case "find_file": return "open the file “\(v("name"))”"
+        case "dark_mode": return on ? "turn on dark mode" : "turn off dark mode"
+        case "wifi": return "turn Wi-Fi \(on ? "on" : "off")"
+        case "bluetooth": return "turn Bluetooth \(on ? "on" : "off")"
+        case "keep_awake": return on ? "keep your Mac awake" : "let your Mac sleep"
+        case "run_shortcut": return "run the shortcut “\(v("name"))”"
+        case "copy_text": return "copy “\(v("text"))”"
+        case "use_mac": return "do this in your apps: \(v("task"))"
+        case "write_email": return "write an email\(a["to"].map { " to \($0)" } ?? "")"
+        case "new_folder": return "make a folder called “\(v("name"))”"
+        case "rename_file": return "rename “\(v("name"))” to “\(v("new_name"))”"
+        case "move_file": return "move “\(v("name"))” to \(v("to"))"
+        case "copy_file": return "copy “\(v("name"))” to \(v("to"))"
+        case "show_file": return "show “\(v("name"))” in Finder"
+        case "edit_file": return "change “\(v("name"))”: \(v("change"))"
+        case "write_file": return "write a new file called “\(v("name"))”"
+        case "edit_selection": return "rewrite the selected text"
+        case "remind": return "set a reminder: “\(v("text"))”"
+        case "routine": return "schedule this job: “\(v("task"))”"
+        case "cancel_reminder": return "cancel the reminder “\(v("text", "all"))”"
+        case "set_app": return "use \(v("app")) for \(v("kind"))"
+        case "learn": return "remember how to \(v("name"))"
+        case "save_card": return "save the card to Downloads"
+        case "media": return ["play": "play the music", "pause": "pause the music", "next": "skip to the next track", "previous": "go back a track"][a["command"] ?? ""] ?? "play or pause the music"
+        case "timer": return "start a timer"
+        case "undo_files": return "undo the last file change"
+        default: return a.name.replacingOccurrences(of: "_", with: " ")
+        }
+    }
+}

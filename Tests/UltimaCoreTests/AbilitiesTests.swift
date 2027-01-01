@@ -76,6 +76,19 @@ final class AbilitiesTests: XCTestCase {
         XCTAssertEqual(WordText.paragraphs(WordText.apply([.init("o", "oo", all: true)], to: xml).xml), ["Helloo woorld & coo", "Secoond"])
     }
 
+    func testAskMode() {
+        let plan: [AssistantAction] = [.init("set_volume", ["percent": "30"]), .init("tell", ["what": "time"]), .init("open_app", ["app": "Folio"])]
+        XCTAssertNil(AskMode.never.question(for: plan))
+        XCTAssertNil(AskMode.risky.question(for: plan))
+        XCTAssertEqual(AskMode.always.question(for: plan), "Set the volume to 30% and open Folio?")
+        // Only looking, or a step that asks its own question: nothing extra.
+        XCTAssertNil(AskMode.always.question(for: [.init("look_up", ["question": "x"])]))
+        XCTAssertNil(AskMode.always.question(for: [.init("send_message", ["to": "Mum", "text": "hi"])]))
+        // Everything that isn't just looking has to be covered one way or the other.
+        for s in ActionCatalog.all where !s.risky && !AskMode.harmless.contains(s.name) { XCTAssertNotNil(AskMode.always.question(for: [.init(s.name)]), s.name) }
+        for n in AskMode.harmless { XCTAssertNotNil(ActionCatalog.spec(n), n) }
+    }
+
     func testSheets() {
         let sheet = "<sheetData><row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v></c><c r=\"C1\"><v>4.5</v></c></row><row r=\"2\"><c r=\"A2\" t=\"s\"><v>1</v></c><c r=\"B2\"/><c r=\"C2\"><f>A1</f><v>7</v></c></row></sheetData>"
         XCTAssertEqual(SheetText.csv(sheet, shared: "<sst><si><t>Name</t></si><si><r><t>Tom, </t></r><r><t>Jo</t></r></si></sst>"), "Name,,4.5\n\"Tom, Jo\",,7")

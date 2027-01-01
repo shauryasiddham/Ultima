@@ -31,6 +31,8 @@ public final class Assistant: ObservableObject {
     public let claude = ClaudeAccount()
     public let cards = Cards()
     public let reminders = Reminders()
+    /// Whether to check with you before acting.
+    @Published public var askMode: AskMode { didSet { defaults.set(askMode.rawValue, forKey: "jarvisAsk") } }
     /// Your app for each kind of job: "notes" → "Folio".
     @Published public var myApps: [String: String] { didSet { defaults.set(myApps, forKey: Apps.choicesKey) } }
 
@@ -57,6 +59,7 @@ public final class Assistant: ObservableObject {
         executor = Executor(controls: controls, model: model)
         studio = Studio(files: executor.files)
         myApps = Apps.choices.chosen
+        askMode = AskMode(rawValue: defaults.string(forKey: "jarvisAsk") ?? "") ?? .risky
         enabled = defaults.object(forKey: "jarvisEnabled") as? Bool ?? true
         talkKey = TalkKey.Key(rawValue: defaults.string(forKey: "jarvisTalkKey") ?? "") ?? .rightOption
         speakReplies = defaults.object(forKey: "jarvisSpeak") as? Bool ?? true
@@ -424,8 +427,23 @@ public final class Assistant: ObservableObject {
     private func carryOut(_ plan: AssistantPlan, heard: String, routine: Bool = false) {
         if let fact = plan.remember { memory.remember(fact) }
         let known = plan.actions.filter { ActionCatalog.spec($0.name) != nil }
+        // "Always ask": one question for the whole plan. Routines were approved when you scheduled them.
+        if !routine, let question = askMode.question(for: known) {
+            let me = job
+            ask(question, heard: heard, chips: []) { [weak self] yes in
+                guard let self, self.job == me else { return }
+                guard yes else { self.showAnswer(heard: heard, say: "Okay, I won't.", done: [], speak: true, hideAfter: 2); return }
+                self.working(heard, "")
+                self.begin(known, plan.say, heard: heard, routine: false)
+            }
+            return
+        }
+        begin(known, plan.say, heard: heard, routine: routine)
+    }
+
+    private func begin(_ known: [AssistantAction], _ planned: String, heard: String, routine: Bool) {
         // Working in an app can take a while, so say the reply up front instead of at the end.
-        var say = plan.say
+        var say = planned
         if known.contains(where: { $0.name == "use_mac" }) {
             if speakReplies, !say.isEmpty { speaker.say(Self.spoken(say)) }
             say = ""
@@ -484,6 +502,9 @@ public final class Assistant: ObservableObject {
                 guard let self, self.job == me else { return }
                 switch r {
                 case .failure(let e): finish(.init(say: e.message, failed: true))
+                case .success(let (_, action)) where self.askMode == .never:
+                    self.agent.log("not asking (Never ask): \(action.name)")
+                    self.executor.perform(action) { o in finish(o, confirmed: true) }
                 case .success(let (question, action)):
                     self.ask(question, heard: p.heard, chips: p.chips) { [weak self] yes in
                         guard let self, self.job == me else { return }
@@ -522,6 +543,7 @@ public final class Assistant: ObservableObject {
         }
         agent.confirm = { [weak self] question, answer in
             guard let self, self.job == me else { answer(false); return }
+            if self.askMode == .never { self.agent.log("not asking (Never ask): \(question)"); answer(true); return }
             self.ask(question, heard: p.heard, chips: p.chips) { [weak self] yes in
                 if yes { self?.working(p.heard, "Carrying on…") }
                 answer(yes)

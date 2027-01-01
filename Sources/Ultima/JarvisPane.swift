@@ -49,6 +49,17 @@ struct JarvisPane: View {
             }
 
             Section {
+                Picker("Before doing something", selection: $jarvis.askMode) {
+                    ForEach(AskMode.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+            } header: {
+                Text("Asking First")
+            } footer: {
+                FormNote(askNote)
+            }
+
+            Section {
                 HStack(spacing: Space.m) {
                     ForEach(JarvisLogo.Style.allCases) { logoTile($0) }
                 }
@@ -123,7 +134,7 @@ struct JarvisPane: View {
             } header: {
                 Text("Brain")
             } footer: {
-                FormNote("Everyday requests (volume, brightness, apps, windows, timers, music, Wi‑Fi…) run instantly on this Mac. Anything else goes to Claude using your Claude subscription, no API keys. For jobs inside an app or website, the buttons and text of the app in front (and sometimes a picture of its window) go to Claude while it works. Press Esc or your talk key to stop it. Jarvis always asks before sending, deleting, buying, submitting or running Terminal commands, never types passwords, and never touches Photos Taken. Documents and your screen are only sent when you ask about them, and never in a request that can also reach the web. Fast answers in about 3 seconds; Smartest takes a little longer, and is always used for jobs inside apps.")
+                FormNote("Everyday requests (volume, brightness, apps, windows, timers, music, Wi‑Fi…) run instantly on this Mac. Anything else goes to Claude using your Claude subscription, no API keys. For jobs inside an app or website, the buttons and text of the app in front (and sometimes a picture of its window) go to Claude while it works. Press Esc or your talk key to stop it. Jarvis asks first as you chose under Asking First, never types passwords, and never touches Photos Taken. Documents and your screen are only sent when you ask about them, and never in a request that can also reach the web. Fast answers in about 3 seconds; Smartest takes a little longer, and is always used for jobs inside apps.")
             }
 
             Section {
@@ -220,6 +231,14 @@ struct JarvisPane: View {
         .onAppear { refresh(); claude.refresh(); apps = Assistant.installedApps() }
         .task { languages = await Assistant.speechLanguages() }
         .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in refresh() }
+    }
+
+    private var askNote: String {
+        switch jarvis.askMode {
+        case .never: return "Jarvis does everything straight away, including sending messages, deleting, buying and shutting down. If he mishears you, or a web page misleads him, there's no chance to say no. He still never types passwords or touches Photos Taken. Press Esc or your talk key to stop him."
+        case .risky: return "Jarvis asks before sending, deleting, buying, submitting and anything that can't be undone. Everything else happens straight away."
+        case .always: return "Jarvis asks once before each request that does something, and again before any risky step. Jobs inside an app are approved as a whole, not click by click. Questions and answers don't ask. No reply counts as no."
+        }
     }
 
     private func appChoices(_ kind: String) -> [String] {
