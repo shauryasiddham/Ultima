@@ -75,13 +75,13 @@ only ever ask them to copy-paste a command or click something specific.
       (`jarvisLogo` = reactor|bars|hexagon). Verified on the Mac: Calculator and Safari tasks through Claude, folder create + rename,
       delete question (no answer = no; file kept), text question shown. NOT verified: really sending a text, writing an email,
       Esc / talk key stopping a task, the Sign In button, window pictures (Screen Recording), speech.
-- [ ] 3.2.0 (NOT published yet: the Mac fell asleep during the last check) Dead click areas, found with the new `--click-test FILE` (presses every button at its centre and corners, then slides off so nothing
-      happens; clicks the Settings menu for real). Worst one: in every look but Original, the Settings menu sat under the window's title bar, so "General" and half of "Look" took no clicks; those looks
-      now use their own two columns instead of NavigationSplitView (+ `WindowChrome`). Rule: a button drawn by its own label uses `BoxButtonStyle(least:)`, never `.plain`/`.borderless`, and
-      `contentShape(Rectangle())`. Also "Speak" (Settings › Jarvis › Voice; `jarvisSpeakPart` = whole|first|word, UltimaCore/SpokenPart.swift): everything still shows in the island.
-      Passed: 102 tests, all ten menu rows open (Fancy), island and Settings buttons drawn by us. The test can't press Apple's own buttons (it prints DEAD for them: not proof either way).
-      Still to do: read /tmp/click-fancy.txt and /tmp/click-classic.txt, compare the user's settings with /tmp/ult-prefs.plist (the test briefly changes the island layout and AI choice and puts them
-      back), hear/log the three Speak choices, then release. The user called the 3.1.0 voice "definitely better" but not very appealing.
+- [x] 3.2.0 (published) Dead click areas, found with the new `--click-test FILE` (launch with `open -n -g … --args -look X --click-test FILE`; presses every button at its centre and corners, then
+      slides off so nothing happens; really clicks the Settings menu, the widget list and the AI choice, and puts those back). Worst one: in every look but Original, the Settings menu sat under the
+      window's title bar, so "General" and half of "Look" took no clicks; those looks now use their own two columns instead of NavigationSplitView (+ `WindowChrome`). Rules: a button drawn by its own
+      label uses `BoxButtonStyle(least:)`, never `.plain`/`.borderless`, with `contentShape(Rectangle())`; a `Label` inside a Toggle needs it too (the gap between icon and name was dead).
+      All clean in Fancy and Original (only the switched-off first "up"/last "down" arrows show DEAD). Also "Speak" (Settings › Jarvis › Voice; `jarvisSpeakPart` = whole|first|word,
+      UltimaCore/SpokenPart.swift): how much is read aloud; everything still shows in the island. The user called the 3.1.0 voice "definitely better" but not very appealing.
+      NOT click-tested: the command bar's rows, Pixelated/Terminal/Minimal (same layout as Fancy).
 - [x] 3.1.0 (published) Natural voice: Kokoro (Apache 2.0), on the Mac. NaturalVoice.swift downloads it (Settings › Jarvis › Voice, or `--get-voice`; 360 MB, pinned by SHA-256) into
       Application Support/Ultima/Voice; `UltimaVoice` (Sources/UltimaVoice/main.c, in Contents/Helpers) loads the engine, ~790 MB while awake, closed 45 s after the last word, started early
       by `Speaker.getReady()`. First sound 0.4-0.8 s after the answer. Automatic for Ultron = Michael; `natural.*` voice ids. The engine must stay at sherpa-onnx 1.13.8: 2.x silently leaves out
