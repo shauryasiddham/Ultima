@@ -153,7 +153,7 @@ public final class NaturalVoice: ObservableObject {
 }
 
 /// The running voice. Started when you begin to talk or type, and closed a little after the last word, because it takes
-/// about 700 MB while it's awake.
+/// about 800 MB while it's awake.
 final class VoiceProcess {
     static let shared = VoiceProcess()
     private static let keep = 45.0

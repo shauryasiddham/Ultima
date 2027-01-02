@@ -1,5 +1,5 @@
 // Speaks with the natural voice: text in, sound out. Ultima starts it when it's about to say something and closes it
-// soon after, so its 700 MB are only used while it talks. It reads nothing but the voice's own files and has no network.
+// soon after, so its 800 MB are only used while it talks. It reads nothing but the voice's own files and has no network.
 //
 //   UltimaVoice ENGINE_FOLDER VOICE_FOLDER
 //   in:  one line per sentence or answer, "SPEAKER SPEED TEXT". An empty line only interrupts the one being spoken.

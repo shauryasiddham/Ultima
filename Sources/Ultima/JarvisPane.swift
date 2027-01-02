@@ -287,7 +287,7 @@ struct JarvisPane: View {
             LabeledContent("Natural voice") { HStack { ProgressView().controlSize(.small); Text("Setting up…") } }
         case .ready:
             LabeledContent("Natural voice") { HStack { Text("Installed"); Button("Remove") { natural.remove() } } }
-            FormNote("\(jarvis.persona == .ultron ? "Automatic uses Michael." : "Pick one of the natural voices above to use it.") It runs on your Mac, and only while \(Persona.current.name) talks, when it takes about 700 MB of memory.")
+            FormNote("\(jarvis.persona == .ultron ? "Automatic uses Michael." : "Pick one of the natural voices above to use it.") It runs on your Mac, and only while \(Persona.current.name) talks, when it takes about 800 MB of memory.")
         }
     }
 
