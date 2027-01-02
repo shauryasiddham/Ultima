@@ -314,7 +314,7 @@ enum DevHooks {
         var presses = 0
         PressProbe.seen = { presses += 1 }
 
-        func buttons(in window: NSWindow) -> [(String, CGRect)] {
+        @MainActor func buttons(in window: NSWindow) -> [(String, CGRect)] {
             var found: [(String, CGRect)] = [], roles: [String: Int] = [:], native = 0
             func walk(_ e: Any, _ depth: Int) {
                 guard let o = e as? NSObject, depth < 60 else { return }
@@ -344,7 +344,7 @@ enum DevHooks {
             if let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
                                           context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1) { NSApp.postEvent(e, atStart: false) }
         }
-        func check(_ name: String, _ w: NSWindow) async {
+        @MainActor func check(_ name: String, _ w: NSWindow) async {
             let all = buttons(in: w)
             log("== \(name): \(all.count) buttons")
             for (title, b) in all where b.width > 4 && b.height > 4 {
