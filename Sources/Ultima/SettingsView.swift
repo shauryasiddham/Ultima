@@ -99,6 +99,7 @@ struct SettingsView: View {
             .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 8)), removal: .opacity))
             .animation(Motion.adaptive(.easeOut(duration: 0.2)), value: pane)
             .navigationTitle((pane ?? .general).title)
+            .toolbarBackground(appearance.look == .classic ? .automatic : .hidden, for: .windowToolbar)
         }
         .uiFont(13)
         .foregroundStyle(Palette.textPrimary)
