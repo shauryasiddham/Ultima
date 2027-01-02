@@ -35,6 +35,8 @@ struct CommandBarView: View {
         .id(presenter.look)
         .onChange(of: presenter.focusToken) {
             fieldFocused = true
+            // A change of look rebuilds the box after this, and a new box starts without the cursor.
+            DispatchQueue.main.async { fieldFocused = false; fieldFocused = true }
             lastMouse = NSEvent.mouseLocation   // ignore the cursor until it actually moves
         }
     }

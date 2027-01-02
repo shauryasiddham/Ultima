@@ -3,35 +3,45 @@ import ObjCSafety
 import UltimaCore
 
 /// The assistant's voice. Jarvis is a plain Apple voice; Ultron is an American one, lowered and run through a little
-/// metal (`MachineVoice`). Used from the main thread only.
+/// metal (`MachineVoice`). Call it from the main thread; the work happens on its own queue, because finding a voice and
+/// waking the sound hardware take up to 100 ms, and that made the island stutter just as an answer appeared.
 final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
-    private var synth = AVSpeechSynthesizer()
-    private var engine: AVAudioEngine?
-    private var whenSpoken: (() -> Void)?
+    private let queue = DispatchQueue(label: "ultima.speaker", qos: .userInitiated)
     var voiceID: String?
     var rate: Float = 0.52
     /// Tests play for real, but silently.
     var muted = false
-    var isPlaying: Bool { engine?.isRunning == true || synth.isSpeaking }
+
+    // Only touched on the queue.
+    private var synth = AVSpeechSynthesizer()
+    private var engine: AVAudioEngine?
+    private var whenSpoken: (() -> Void)?
+
+    var isPlaying: Bool { queue.sync { engine?.isRunning == true || synth.isSpeaking } }
 
     func say(_ text: String) {
-        stop()
-        guard let u = utterance(text) else { return }
-        guard MachineVoice.isOn else { return synth.speak(u) }
-        render(u) { [weak self] sound in
-            guard let self else { return }
-            guard let sound, self.play(sound, MachineVoice(for: u.voice)) else { return self.synth.speak(u) }
+        let voiceID = voiceID, rate = rate, muted = muted
+        queue.async { [self] in
+            silence()
+            guard let u = utterance(text, voiceID, rate) else { return }
+            guard MachineVoice.isOn else { u.volume = muted ? 0 : 1; return synth.speak(u) }
+            render(u) { [weak self] sound in
+                guard let self else { return }
+                guard let sound, self.play(sound, MachineVoice(for: u.voice), muted: muted) else { u.volume = muted ? 0 : 1; return self.synth.speak(u) }
+            }
         }
     }
 
-    func stop() {
+    func stop() { queue.async { self.silence() } }
+
+    private func silence() {
         whenSpoken = nil
         // A new one each time: stopping one that is still writing leaves it in a muddle.
         if synth.delegate != nil || synth.isSpeaking { synth.delegate = nil; synth.stopSpeaking(at: .immediate); synth = AVSpeechSynthesizer() }
         if let e = engine { _ = ObjCSafety.catching { e.stop() }; engine = nil }
     }
 
-    private func utterance(_ text: String) -> AVSpeechUtterance? {
+    private func utterance(_ text: String, _ voiceID: String?, _ rate: Float) -> AVSpeechUtterance? {
         let clean = text.replacingOccurrences(of: "*", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return nil }
         let u = AVSpeechUtterance(string: clean)
@@ -53,14 +63,14 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
             done(Self.join(pieces))
         }
         synth.delegate = self
-        synth.write(u) { b in
+        synth.write(u) { [queue] b in
             guard let b = b as? AVAudioPCMBuffer, b.frameLength > 0 else { return }
-            DispatchQueue.main.async { pieces.append(b) }
+            queue.async { pieces.append(b) }
         }
     }
 
     func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) {
-        DispatchQueue.main.async { if s === self.synth { self.whenSpoken?() } }
+        queue.async { if s === self.synth { self.whenSpoken?() } }
     }
 
     private static func join(_ pieces: [AVAudioPCMBuffer]) -> AVAudioPCMBuffer? {
@@ -82,7 +92,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
         return all
     }
 
-    private func play(_ sound: AVAudioPCMBuffer, _ voice: MachineVoice) -> Bool {
+    private func play(_ sound: AVAudioPCMBuffer, _ voice: MachineVoice, muted: Bool) -> Bool {
         let e = AVAudioEngine()   // fresh, so it follows a change of headphones
         var started = false
         let problem = ObjCSafety.catching {
@@ -90,7 +100,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
             if muted { e.mainMixerNode.outputVolume = 0 }
             do { try e.start() } catch { return }
             player.scheduleBuffer(sound, completionCallbackType: .dataPlayedBack) { [weak self, weak e] _ in
-                DispatchQueue.main.async {
+                self?.queue.async {
                     guard let self, let e, self.engine === e else { return }
                     _ = ObjCSafety.catching { e.stop() }
                     self.engine = nil
@@ -106,7 +116,9 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
 
     /// Saves what would be heard, for tests. Makes no sound.
     func save(_ text: String, to url: URL, done: @escaping (String) -> Void) {
-        guard let u = utterance(text) else { return done("nothing to say") }
+        let voiceID = voiceID, rate = rate
+        queue.async { [self] in
+        guard let u = utterance(text, voiceID, rate) else { return done("nothing to say") }
         render(u) { sound in
             guard let sound else { return done("no sound") }
             let e = AVAudioEngine()
@@ -127,7 +139,8 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
                     said = "\(u.voice?.identifier ?? "default voice"), \(Double(sound.frameLength) / sound.format.sampleRate) s"
                 } catch { said = "\(error)" }
             }
-            done(problem ?? said)
+            DispatchQueue.main.async { done(problem ?? said) }
+        }
         }
     }
 
@@ -146,7 +159,23 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
         !v.identifier.contains(".siri.") && AVSpeechSynthesisVoice(identifier: v.identifier) != nil
     }
 
+    /// Looking through every voice takes a while, so the answer is kept until you install or remove one.
+    private static var best: [Persona: AVSpeechSynthesisVoice] = [:]
+    private static let watch = NotificationCenter.default.addObserver(forName: AVSpeechSynthesizer.availableVoicesDidChangeNotification, object: nil, queue: .main) { _ in
+        lock.withLock { best = [:] }
+    }
+    private static let lock = NSLock()
+
     static func bestVoice() -> AVSpeechSynthesisVoice? {
+        _ = watch
+        let who = Persona.current
+        if let b = lock.withLock({ best[who] }) { return b }
+        let v = findBest()
+        lock.withLock { best[who] = v }
+        return v
+    }
+
+    private static func findBest() -> AVSpeechSynthesisVoice? {
         let all = voices()
         let region = Locale.current.identifier.replacingOccurrences(of: "_", with: "-")
         let natural = all.filter { $0.quality != .default }

@@ -10,11 +10,12 @@ public struct RunningLight<S: Shape>: View {
     let shape: S
     let colors: [Color]
     let width: CGFloat
-    public init(shape: S, colors: [Color], width: CGFloat = 1.5) { self.shape = shape; self.colors = colors; self.width = width }
+    let paused: Bool
+    public init(shape: S, colors: [Color], width: CGFloat = 1.5, paused: Bool = false) { self.shape = shape; self.colors = colors; self.width = width; self.paused = paused }
 
     public var body: some View {
         let a = colors.first ?? .purple, b = colors.last ?? .cyan
-        TimelineView(.animation(minimumInterval: 1.0 / 24, paused: Motion.reduceMotion)) { c in
+        TimelineView(.animation(minimumInterval: 1.0 / 24, paused: paused || Motion.reduceMotion)) { c in
             let angle = Angle.degrees(c.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 12) * 30)
             let paint = AngularGradient(colors: [a, .white.opacity(0.9), b, b.opacity(0.25), a.opacity(0.25), a], center: .center, angle: angle)
             ZStack {

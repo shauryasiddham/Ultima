@@ -329,7 +329,12 @@ enum DevHooks {
             for (name, i) in shots { try? NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/\(name).png")) }
             let usual = Look.current
             app.commandBar.show()
-            func typing() -> String { NSApp.windows.first { $0.isKeyWindow }.map { "\(type(of: $0)), cursor in \($0.firstResponder.map { String(describing: type(of: $0)) } ?? "nothing")" } ?? "no window" }
+            func typing() -> String {
+                guard let w = NSApp.windows.first(where: { $0.isKeyWindow }) else { return "no window" }
+                if let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
+                                            context: nil, characters: "z", charactersIgnoringModifiers: "z", isARepeat: false, keyCode: 6) { w.sendEvent(e) }
+                return "\(type(of: w)), focus \(w.firstResponder.map { String(describing: type(of: $0)) } ?? "nothing"), typed z -> \"\(app.commandBar.engine.query)\""
+            }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
                 log("command bar: \(typing())"); app.commandBar.hide()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {

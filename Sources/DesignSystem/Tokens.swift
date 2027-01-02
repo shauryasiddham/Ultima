@@ -109,9 +109,11 @@ public enum Motion {
     public static let smooth = Animation.spring(response: 0.36, dampingFraction: 0.9)
     /// The Dynamic Island's morph. Settings › Island › Motion swaps it (smooth, bouncy or snappy).
     public static var island: Animation {
-        get { Look.current == .fancy ? chosen.speed(0.82) : chosen }
+        get { Look.current == .fancy && islandMayLinger ? chosen.speed(0.82) : chosen }
         set { chosen = newValue }
     }
+    /// Fancy slows the island down a little, but never when you asked for snappy or bouncy.
+    public static var islandMayLinger = true
     private static var chosen = Animation.spring(duration: 0.5, bounce: 0.16)
     /// Content inside the island (sliders, numbers, rows): quick and never bouncy.
     public static let content = Animation.spring(duration: 0.32, bounce: 0)

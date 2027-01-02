@@ -169,7 +169,7 @@ public final class IslandAppearance: ObservableObject {
     @Published public var openStyle: OpenStyle {
         didSet { defaults.set(openStyle.rawValue, forKey: "islandOpenStyle"); OpenStyle.current = openStyle }
     }
-    @Published public var motion: MotionStyle { didSet { defaults.set(motion.rawValue, forKey: "islandMotion"); Motion.island = motion.animation } }
+    @Published public var motion: MotionStyle { didSet { defaults.set(motion.rawValue, forKey: "islandMotion"); setMotion() } }
 
     /// Size: points added to (or taken from) the closed island around the camera, and the open island's size.
     @Published public var notchWidth: Double { didSet { defaults.set(notchWidth, forKey: "islandNotchWidth") } }
@@ -255,7 +255,7 @@ public final class IslandAppearance: ObservableObject {
                 return s
             }
         }
-        Motion.island = motion.animation
+        setMotion()
         OpenStyle.current = openStyle
     }
 
@@ -275,6 +275,11 @@ public final class IslandAppearance: ObservableObject {
     public var startColor: Color { Self.color(start) }
     public var endColor: Color { Self.color(end) }
     public var gradient: LinearGradient { Theme.gradient(startColor, endColor) }
+
+    private func setMotion() {
+        Motion.island = motion.animation
+        Motion.islandMayLinger = motion == .smooth
+    }
 
     public func apply(_ preset: Preset) {
         start = preset.start
@@ -320,35 +325,39 @@ public struct IslandBackground: View {
         self.notchHeight = notchHeight
     }
 
+    private var on: Bool { emphasis > 0 }
+
+    // Every layer is always there and only fades. Swapping one view for another made SwiftUI cross-fade a small island
+    // into a big one, a grey ghost hanging under the notch, instead of letting the shape grow.
     public var body: some View {
         let shape = IslandShape(bottomRadius: bottomRadius, shoulder: shoulder)
         ZStack {
-            surface(shape)
-            if emphasis > 0 {
-                VStack(spacing: 0) {
+            shape.fill(Color.black.opacity(on ? solidity : 1))
+            decoration(shape).opacity(on ? 1 : 0)
+            Color.clear
+                .overlay(alignment: .top) {
                     LinearGradient(stops: [.init(color: .black, location: 0),
                                            .init(color: .black, location: 0.55),
                                            .init(color: .black.opacity(0), location: 1)],
                                    startPoint: .top, endPoint: .bottom)
                         .frame(height: notchHeight + 22)
-                    Spacer(minLength: 0)
                 }
                 .clipShape(shape)
-            }
+                .opacity(on ? 1 : 0)
         }
         .overlay {
-            if emphasis > 0 && Look.current != .classic {
-                lookEdge(shape)
-            } else if appearance.glow && emphasis > 0 {
+            if Look.current != .classic {
+                lookEdge(shape).opacity(on ? 1 : 0)
+            } else if appearance.glow {
                 shape.stroke(LinearGradient(colors: [appearance.startColor, appearance.endColor], startPoint: .leading, endPoint: .trailing),
                              lineWidth: 1.5)
                     .mask(LinearGradient(colors: [.clear, .white], startPoint: .top, endPoint: .center))
-                    .opacity(0.8)
+                    .opacity(on ? 0.8 : 0)
             }
         }
         .shadow(color: (appearance.glow && Look.current != .minimal ? appearance.startColor : Color.black).opacity(Look.current == .pixel ? 0 : 0.4 * emphasis), radius: 24, y: 10)
         .background {
-            if Look.current == .pixel && emphasis > 0 { shape.fill(Color.black.opacity(0.5)).offset(y: 7) }   // a hard shadow
+            if Look.current == .pixel { shape.fill(Color.black.opacity(0.5)).offset(y: 7).opacity(on ? 1 : 0) }   // a hard shadow
         }
     }
 
@@ -358,16 +367,18 @@ public struct IslandBackground: View {
         switch Look.current {
         case .fancy:
             // Not along the top, where the island meets the notch.
-            RunningLight(shape: shape, colors: [appearance.startColor, appearance.endColor])
-                .mask(VStack(spacing: 0) { Color.clear.frame(height: notchHeight * 0.5); LinearGradient(colors: [.clear, .white], startPoint: .top, endPoint: .bottom).frame(height: 26); Color.white }
-                    .padding(.horizontal, -12).padding(.bottom, -12))
+            RunningLight(shape: shape, colors: [appearance.startColor, appearance.endColor], paused: !on)
+                .mask(alignment: .top) {
+                    VStack(spacing: 0) { Color.clear.frame(height: notchHeight * 0.5); LinearGradient(colors: [.clear, .white], startPoint: .top, endPoint: .bottom).frame(height: 26); Color.white }
+                        .padding(.horizontal, -12).padding(.bottom, -12)
+                }
         case .pixel:
             ZStack {
                 shape.stroke(appearance.startColor, lineWidth: 10)
                 shape.stroke(Color.white.opacity(0.9), lineWidth: 5)
             }
             .clipShape(shape)
-            .mask(VStack(spacing: 0) { Color.clear.frame(height: notchHeight * 0.6); Color.white })
+            .mask(alignment: .top) { VStack(spacing: 0) { Color.clear.frame(height: notchHeight * 0.6); Color.white } }
         case .terminal:
             shape.stroke(Color.neon.opacity(0.9), lineWidth: 1).mask(fade)
         default:
@@ -375,8 +386,18 @@ public struct IslandBackground: View {
         }
     }
 
-    @ViewBuilder private func surface(_ shape: IslandShape) -> some View {
-        switch emphasis > 0 ? Look.current : .classic {
+    /// How much of the black shows through what's behind the open island.
+    private var solidity: Double {
+        switch Look.current {
+        case .pixel, .minimal: return 1
+        case .terminal: return 0.97
+        case .classic, .fancy: return appearance.style == .glass ? 0.5 * appearance.opacity : appearance.opacity
+        }
+    }
+
+    /// What lies on the black while the island is open.
+    @ViewBuilder private func decoration(_ shape: IslandShape) -> some View {
+        switch Look.current {
         case .pixel:
             ZStack {
                 shape.fill(Color(red: 0.055, green: 0.055, blue: 0.085))
@@ -384,7 +405,7 @@ public struct IslandBackground: View {
             }
         case .terminal:
             ZStack {
-                shape.fill(Color(red: 0.012, green: 0.016, blue: 0.014).opacity(0.97))
+                shape.fill(Color(red: 0.012, green: 0.016, blue: 0.014))
                 Scanlines().clipShape(shape)
             }
         case .minimal:
@@ -402,28 +423,24 @@ public struct IslandBackground: View {
     }
 
     @ViewBuilder private func plain(_ shape: IslandShape) -> some View {
-        switch emphasis > 0 ? appearance.style : .solid {
+        switch appearance.style {
         case .solid:
-            shape.fill(Color.black.opacity(emphasis > 0 ? appearance.opacity : 1))
+            EmptyView()
         case .gradient:
             ZStack {
-                shape.fill(Color.black.opacity(appearance.opacity))
                 shape.fill(appearance.gradient).opacity(0.72 * appearance.opacity)
                 shape.fill(RadialGradient(colors: [Color.white.opacity(0.10), .clear], center: .bottom, startRadius: 0, endRadius: 300))
             }
         case .glass:
-            glass(shape)
+            if on { glass(shape) }   // blurs the screen behind it, so only while it's needed
         }
     }
 
     @ViewBuilder private func glass(_ shape: IslandShape) -> some View {
         if #available(macOS 26.0, *) {
-            shape.fill(Color.black.opacity(0.5 * appearance.opacity))
-                .glassEffect(.regular.tint(appearance.startColor.opacity(0.28)), in: shape)
+            shape.fill(Color.clear).glassEffect(.regular.tint(appearance.startColor.opacity(0.28)), in: shape)
         } else {
-            GlassBackground(.hudWindow)
-                .clipShape(shape)
-                .overlay(shape.fill(Color.black.opacity(0.45 * appearance.opacity)))
+            GlassBackground(.hudWindow).clipShape(shape).overlay(shape.fill(Color.black.opacity(0.45 * appearance.opacity)))
         }
     }
 }
