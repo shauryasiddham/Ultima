@@ -25,8 +25,15 @@ final class Brain {
         var skills: [AssistantMemory.Skill] = []
     }
 
-    var model: Model = .haiku
-    private var process: Process?
+    var model: Model = .sonnet
+    var log: (String) -> Void = { _ in }
+    private static let keep: TimeInterval = 120
+    private let queue = DispatchQueue(label: "ultima.brain", qos: .userInitiated, attributes: .concurrent)
+    private let starter = DispatchQueue(label: "ultima.brain.start", qos: .userInitiated)
+    private let lock = NSLock()
+    private var run = 0
+    private var active: ClaudeSession?
+    private var ready: (session: ClaudeSession, model: Model, since: Date)?
 
     static var claudePath: URL? {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
@@ -47,8 +54,12 @@ final class Brain {
     }
 
     func cancel() {
-        if let p = process, p.isRunning { p.terminate() }
-        process = nil
+        lock.lock()
+        run += 1
+        let s = active
+        active = nil
+        lock.unlock()
+        s?.close()
     }
 
     /// Calls back on the main thread with a plan, or an error message to say.
@@ -80,46 +91,50 @@ final class Brain {
         ClaudeCLI.isSignInProblem(text) ? BrainError("Your Claude sign-in has run out.", tryApple: false, signIn: true) : BrainError(friendly(text))
     }
 
-    static func instructions(_ c: Context) -> String {
+    /// The same for every request, so Claude can be started before you've finished speaking.
+    /// Everything about this moment comes with the request (`situation`).
+    static let instructions = """
+    You are Jarvis, the voice assistant built into Ultima on the user's Mac. You speak in a warm, brief, \
+    slightly witty British-butler style, like Tony Stark's Jarvis, but never verbose, and never call the user "sir" or "madam".
+    Reply ONLY with JSON matching the schema: "say" is what you speak aloud (one or two short sentences, \
+    no markdown, no lists, no emoji); "actions" are steps for Ultima to carry out, in order.
+    You can ONLY use these actions (anything else is ignored):
+    \(ActionCatalog.promptList)
+    Rules:
+    - Use actions to do things; never describe steps for the user to do themselves if an action exists.
+    - For simple questions you're sure of, answer in "say" (max 3 sentences) with no actions. Use "tell" for live facts about this Mac.
+    - Use look_up for anything that changes or that you could be wrong about (news, prices, scores, opening times, people, \
+    products, releases), instead of guessing or opening a search page. web_search only opens the browser: use it when the user asks to see results there.
+    - Anything to draw, chart, map out, visualise, compare side by side, explain with a picture, quiz or revise: show_visual. \
+    from: web for current facts and figures, screen for what they're looking at, area if they want to pick a part, file for a document, otherwise none. \
+    Put every number, name and detail the user gave into "request". Several things to draw go into one show_visual.
+    - "This", "this page", "what I'm reading", "on my screen": read_screen, or show_visual from screen. "This text" or "what I selected", to be changed: edit_selection.
+    - "How do I…" or "show me how to…" for something in an app on this Mac: show_me. If they want it done for them: use_mac.
+    - New documents, essays, letters, lists to keep as a file: write_file. Changes to a file that exists: edit_file. A note goes in their notes app (use_mac).
+    - look_up, show_visual, read_screen, read_file, edit_file, write_file, edit_selection, show_me, weather and calculate speak their own result, so leave "say" empty with them.
+    - Use remind for reminders ("at" worked out from the time now; for repeats, the first time), routine for jobs you should do yourself on a schedule.
+    - If the user says which app they use for something, use set_app, once per app, and don't also put it in "remember".
+    - Actions marked [asks the user first] are confirmed by Ultima, so just include them; don't ask or mention confirming in "say".
+    - If something isn't possible with these actions, say so briefly and suggest the closest thing.
+    - Prefer the specific actions; they're instant. Use "use_mac" only for what they can't do (working inside an app or \
+    website: making a note, filling in a page, playing a certain song, changing a setting). Put it last, give it the whole goal \
+    including any app to open, and don't add open_app or open_url before it.
+    - open_url always uses the default browser and can't read the page. If the user names a browser, or wants something found or \
+    answered from a page, use only use_mac, and don't answer from memory in "say".
+    - write_email only opens the email. If the user clearly asked to send it, follow it with use_mac: "Click Send on the new \
+    email that is open in Mail". Write message and email text in the user's own voice, not yours, and don't sign it as Jarvis.
+    - For files, pass the name as spoken. If you don't know where it is, leave "folder" out.
+    - App names: "Apple Notes" means Apple's own; otherwise use the app's real name (e.g. "Google Chrome", "Visual Studio Code", "System Settings").
+    - If the user tells you a lasting fact or preference about themselves, put it in "remember".
+    - Never invent results; "say" is spoken before the actions finish, so phrase it as what you're doing.
+    - Each message starts with <situation>: what's going on right now, for you to use. The user's own words come after it, under "Request:".
+    """
+
+    static func situation(_ c: Context) -> String {
         let df = DateFormatter()
-        df.dateStyle = .full
-        df.timeStyle = .short
-        var s = """
-        You are Jarvis, the voice assistant built into Ultima on the user's Mac. You speak in a warm, brief, \
-        slightly witty British-butler style, like Tony Stark's Jarvis, but never verbose, and never call the user "sir" or "madam".
-        Reply ONLY with JSON matching the schema: "say" is what you speak aloud (one or two short sentences, \
-        no markdown, no lists, no emoji); "actions" are steps for Ultima to carry out, in order.
-        You can ONLY use these actions (anything else is ignored):
-        \(ActionCatalog.promptList)
-        Rules:
-        - Use actions to do things; never describe steps for the user to do themselves if an action exists.
-        - For simple questions you're sure of, answer in "say" (max 3 sentences) with no actions. Use "tell" for live facts about this Mac.
-        - Use look_up for anything that changes or that you could be wrong about (news, prices, weather, scores, opening times, people, \
-        products, releases), instead of guessing or opening a search page. web_search only opens the browser: use it when the user asks to see results there.
-        - Anything to draw, chart, map out, visualise, compare side by side, explain with a picture, quiz or revise: show_visual. \
-        from: web for current facts and figures, screen for what they're looking at, area if they want to pick a part, file for a document, otherwise none. \
-        Put every number, name and detail the user gave into "request". Several things to draw go into one show_visual.
-        - "This", "this page", "what I'm reading", "on my screen": read_screen, or show_visual from screen. "This text" or "what I selected", to be changed: edit_selection.
-        - "How do I…" or "show me how to…" for something in an app on this Mac: show_me. If they want it done for them: use_mac.
-        - New documents, essays, letters, lists to keep as a file: write_file. Changes to a file that exists: edit_file. A note goes in their notes app (use_mac).
-        - look_up, show_visual, read_screen, read_file, edit_file, write_file, edit_selection and show_me speak their own result, so leave "say" empty with them.
-        - Use remind for reminders ("at" worked out from the time now; for repeats, the first time), routine for jobs you should do yourself on a schedule.
-        - If the user says which app they use for something, use set_app, once per app, and don't also put it in "remember".
-        - Actions marked [asks the user first] are confirmed by Ultima, so just include them; don't ask or mention confirming in "say".
-        - If something isn't possible with these actions, say so briefly and suggest the closest thing.
-        - Prefer the specific actions; they're instant. Use "use_mac" only for what they can't do (working inside an app or \
-        website: making a note, filling in a page, playing a certain song, changing a setting). Put it last, give it the whole goal \
-        including any app to open, and don't add open_app or open_url before it.
-        - open_url always uses the default browser and can't read the page. If the user names a browser, or wants something found or \
-        answered from a page, use only use_mac, and don't answer from memory in "say".
-        - write_email only opens the email. If the user clearly asked to send it, follow it with use_mac: "Click Send on the new \
-        email that is open in Mail". Write message and email text in the user's own voice, not yours, and don't sign it as Jarvis.
-        - For files, pass the name as spoken. If you don't know where it is, leave "folder" out.
-        - App names: "Apple Notes" means Apple's own; otherwise use the app's real name (e.g. "Google Chrome", "Visual Studio Code", "System Settings").
-        - If the user tells you a lasting fact or preference about themselves, put it in "remember".
-        - Never invent results; "say" is spoken before the actions finish, so phrase it as what you're doing.
-        Now: \(df.string(from: Date())).
-        """
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.dateFormat = "EEEE, yyyy-MM-dd HH:mm"
+        var s = "Now: \(df.string(from: Date()))."
         if let f = c.frontApp { s += "\nFront app: \(f)." }
         if !c.runningApps.isEmpty { s += "\nOpen apps: \(c.runningApps.joined(separator: ", "))." }
         if !c.apps.isEmpty { s += "\nThe user's own apps. Always use these for that kind of job, also inside use_mac tasks, unless the user names another:\n" + c.apps }
@@ -135,50 +150,90 @@ final class Brain {
     // MARK: Claude (Claude Code CLI, the user's subscription)
 
     private func askClaude(_ text: String, context: Context, done: @escaping (Result<AssistantPlan, BrainError>) -> Void) {
-        guard let exe = Self.claudePath else { done(.failure(.init("Claude isn't installed."))); return }
-        let p = Process()
-        p.executableURL = exe
-        p.arguments = ["-p", text,
-                       "--model", model.rawValue,
-                       "--system-prompt", Self.instructions(context),
-                       "--output-format", "json",
-                       "--json-schema", ActionCatalog.replySchema,
-                       "--tools", "",                    // no file, shell or web tools: plans only
-                       "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence"]
-        p.environment = ClaudeCLI.environment    // your subscription only, never an API key
-        p.currentDirectoryURL = Self.workspace   // an empty folder, so it never sees your files
-        let out = Pipe(), err = Pipe()
-        p.standardOutput = out
-        p.standardError = err
-        p.standardInput = FileHandle.nullDevice
-        process = p
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            var result: Result<AssistantPlan, BrainError>
-            do {
-                try p.run()
-                let timeout = DispatchWorkItem { if p.isRunning { p.terminate() } }
-                DispatchQueue.global().asyncAfter(deadline: .now() + 45, execute: timeout)
-                let data = out.fileHandleForReading.readDataToEndOfFile()
-                let errData = err.fileHandleForReading.readDataToEndOfFile()
-                p.waitUntilExit()
-                timeout.cancel()
-                if let plan = AssistantPlan.decode(claudeEnvelope: data) {
-                    result = .success(plan)
-                } else if p.terminationReason == .uncaughtSignal {
-                    result = .failure(.init("Claude took too long. Try again?"))
-                } else {
-                    let msg = (String(data: errData, encoding: .utf8) ?? "") + (String(data: data, encoding: .utf8) ?? "")
-                    result = .failure(Self.failure(from: msg))
+        let model = model, started = Date()
+        let message = "<situation>\n\(Self.situation(context))\n</situation>\n\nRequest: \(text)"
+        lock.lock(); run += 1; let me = run; lock.unlock()
+        queue.async { [weak self] in
+            guard let self else { return }
+            var result: Result<AssistantPlan, BrainError> = .failure(.init("Couldn't start Claude."))
+            let early = self.takeReady(model)
+            // One that was waiting may have died in the meantime: then start a new one.
+            for (session, wasReady) in [(early, true), (nil, false)] where !wasReady || session != nil {
+                guard let s = session ?? Self.start(model) else { break }
+                guard self.hold(s, me) else { s.close(); return }
+                let t = Date()
+                switch s.next(message, pictures: []) {
+                case .success(let raw):
+                    let wrapped = (try? JSONSerialization.data(withJSONObject: ["result": raw])) ?? Data()
+                    result = AssistantPlan.decode(claudeEnvelope: wrapped).map { .success($0) } ?? .failure(.init("Claude didn't answer. Try again?"))
+                case .failure(let e): result = .failure(.init(e.message, tryApple: !e.signIn, signIn: e.signIn))
                 }
-            } catch {
-                result = .failure(.init("Couldn't start Claude."))
+                s.close()
+                self.log(String(format: "plan in %.2f s (%@)", Date().timeIntervalSince(started), wasReady ? "Claude was ready" : "Claude started fresh"))
+                if case .failure(let e) = result, wasReady, !e.signIn, Date().timeIntervalSince(t) < 3, self.current(me) { continue }
+                break
             }
-            DispatchQueue.main.async {
-                if self?.process === p { self?.process = nil }
-                done(result)
-            }
+            guard self.current(me) else { return }
+            DispatchQueue.main.async { if self.current(me) { done(result) } }
         }
     }
+
+    private static func start(_ model: Model) -> ClaudeSession? {
+        ClaudeSession(model: model.rawValue, system: instructions, schema: ActionCatalog.replySchema, patience: 45)
+    }
+
+    // MARK: Ready and waiting
+
+    /// Starts Claude before there's anything to ask, which hides most of the wait. Nothing is sent until you've asked.
+    /// One waiting Claude takes about 230 MB, so it's let go if it isn't used.
+    func getReady() {
+        guard Self.claudeReady else { return }
+        let model = model
+        starter.async { [weak self] in
+            guard let self else { return }
+            self.lock.lock()
+            let old = self.ready
+            self.lock.unlock()
+            if let old, old.model == model, old.session.isRunning, Date().timeIntervalSince(old.since) < Self.keep / 2 { return }
+            old?.session.close()
+            guard let s = Self.start(model) else { return }
+            self.lock.lock(); self.ready = (s, model, Date()); self.lock.unlock()
+            self.starter.asyncAfter(deadline: .now() + Self.keep) { [weak self] in self?.letGo(s) }
+        }
+    }
+
+    /// Nobody needs it after all.
+    func standDown() { starter.async { [weak self] in self?.letGo(nil) } }
+
+    private func letGo(_ only: ClaudeSession?) {
+        lock.lock()
+        let s = only == nil || ready?.session === only ? ready?.session : nil
+        if s != nil { ready = nil }
+        lock.unlock()
+        s?.close()
+    }
+
+    private func takeReady(_ model: Model) -> ClaudeSession? {
+        starter.sync {
+            lock.lock()
+            let r = ready
+            ready = nil
+            lock.unlock()
+            guard let r else { return nil }
+            if r.model == model, r.session.isRunning { return r.session }
+            r.session.close()
+            return nil
+        }
+    }
+
+    private func hold(_ s: ClaudeSession, _ me: Int) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard run == me else { return false }
+        active = s
+        return true
+    }
+
+    private func current(_ me: Int) -> Bool { lock.lock(); defer { lock.unlock() }; return run == me }
 
     static func friendly(_ s: String) -> String {
         let l = s.lowercased()

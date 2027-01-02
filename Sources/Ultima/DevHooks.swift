@@ -30,6 +30,7 @@ import Assistant
 ///   --type-test TEXT             open Jarvis's text box, type TEXT into it, log who has the keyboard, then send it
 ///   --card-test FILE             show a card from a JSON file
 ///   --card-picture FILE          save the card on screen as a picture at the end of --wait (with --card-test or --assistant)
+///   --ready                      with --assistant: start Claude 2.5 s before asking, as holding the talk key does
 ///   --tall                       with --snapshot: stretch the settings window so the whole pane shows
 ///   --ring-test                  ring a spot on screen, as "show me how" does
 ///   --reminder-test TEXT         show a reminder as if it were due now
@@ -129,6 +130,7 @@ enum DevHooks {
         }
         if let q = value("--assistant") {
             app.jarvis.logSteps { FileHandle.standardError.write(("jarvis: " + $0 + "\n").data(using: .utf8)!) }
+            if args.contains("--ready") { DispatchQueue.main.asyncAfter(deadline: .now() + delay) { app.jarvis.testGetReady() }; delay += 2.5 }
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                 let spoken = args.contains("--spoken")
                 if spoken { app.jarvis.prepareDictation() }   // loads the app names, as holding the talk key does

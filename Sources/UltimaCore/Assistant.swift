@@ -128,7 +128,9 @@ public enum ActionCatalog {
         Spec(name: "use_mac", args: "task (a full description of the goal, with every name, text and detail needed)", summary: "Operate any app or website like a person would: look at the screen, click, type, scroll, use menus. For anything the other actions can't do", risky: false),
         Spec(name: "write_email", args: "to (name or address, optional), subject, body", summary: "Open a new email, filled in and ready to check. Does not send it", risky: false),
         Spec(name: "send_message", args: "to (contact name, phone number or email), text", summary: "Send a text with the Messages app", risky: true),
-        Spec(name: "look_up", args: "question, visual true|false (also draw a card)", summary: "Search the live web and answer. For news, prices, weather, sport, people, products, anything recent or that you're not sure of", risky: false),
+        Spec(name: "look_up", args: "question, visual true|false (also draw a card)", summary: "Search the live web and answer. For news, prices, sport, people, products, anything recent or that you're not sure of", risky: false),
+        Spec(name: "weather", args: "place (a city; leave out for the user's own), day today|tomorrow|week|monday…|YYYY-MM-DD, rain true|false (true: they asked whether it will rain)", summary: "Say the forecast, instantly. Always use this for weather, never look_up", risky: false),
+        Spec(name: "calculate", args: "expression (numbers and + - * / ^ % ( ) sqrt, or a unit change like 5 miles to km)", summary: "Work out a sum exactly and say the answer. Use this for any arithmetic instead of working it out yourself or opening Calculator", risky: false),
         Spec(name: "show_visual", args: "request (everything to draw, in full), from none|web|screen|area|file, file (if from file), folder (optional), change true|false (true: change the card on screen)", summary: "Draw a card beside the user's work: flowchart, mind map, timeline, bar/line/pie chart, table, labelled diagram, worked maths, steps, 3D model or quiz", risky: false),
         Spec(name: "read_screen", args: "question, area true|false (true: the user drags over the part they mean)", summary: "Read what's on screen (page, document, app) and answer about it: explain, summarise, translate, find", risky: false),
         Spec(name: "show_me", args: "task", summary: "Teach the user to do something in an app: rings each button on their real screen and waits for them to click it", risky: false),
@@ -208,6 +210,8 @@ public enum QuickIntent {
         let t = normalize(raw)
         guard !t.isEmpty else { return nil }
         if let p = reminderOrApp(raw) { return p }
+        if let sum = SpokenMath.answer(raw) { return AssistantPlan(say: sum) }
+        if let w = WeatherQuestion.parse(t) { return AssistantPlan(say: "", actions: [.init("weather", ["place": w.place, "day": w.day, "rain": w.rain ? "true" : "false"])]) }
         // These mention things like "volume" or "timer" without being about them.
         let topics = ["remind me", "every ", "draw ", "show me how", "how do i", "how can i", "how to ", "quiz me", "write ", "explain ", "summarise", "summarize", "translate "]
         if topics.contains(where: { t.hasPrefix($0) }) { return nil }

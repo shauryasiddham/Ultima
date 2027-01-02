@@ -101,4 +101,34 @@ final class AbilitiesTests: XCTestCase {
         XCTAssertNil(Card.decode("{\"say\":\"Here.\",\"card\":{\"title\":\"T\",\"blocks\":[]}}")?.card)
         XCTAssertNil(Card.decode("hello"))
     }
+
+    func testSpokenMath() {
+        XCTAssertEqual(SpokenMath.answer("What's 48 times 7 plus 19?"), "That's 355.")
+        XCTAssertEqual(SpokenMath.answer("what is 18 percent of 250"), "That's 45.")
+        XCTAssertEqual(SpokenMath.answer("Jarvis, calculate the square root of 144"), "That's 12.")
+        XCTAssertEqual(SpokenMath.answer("what's 10 divided by 3"), "That's about 3.3333.")
+        XCTAssertEqual(SpokenMath.answer("three times five"), "That's 15.")
+        XCTAssertEqual(SpokenMath.answer("how many km in 5 miles"), "5 mi is 8.047 km.")
+        XCTAssertEqual(SpokenMath.answer("convert 10 km to miles"), "10 km is 6.214 mi.")
+        for s in ["what is 9-11", "what's 24/7", "open Calculator", "what is 2027", "what happened in 1969", "set the volume to 30 percent", "what's the time in 3 cities",
+                  "volume 50%", "remind me to add 2 plus 2", "play 99 problems", "timer for 10 minutes", "what is 5", "what's the iPhone 15 times square price"] { XCTAssertNil(SpokenMath.answer(s), s) }
+    }
+
+    func testWeather() {
+        func ask(_ s: String) -> [String: String]? { QuickIntent.parse(s)?.actions.first.flatMap { $0.name == "weather" ? $0.args : nil } }
+        XCTAssertEqual(ask("What's the weather in Singapore tomorrow?"), ["place": "singapore", "day": "tomorrow", "rain": "false"])
+        XCTAssertEqual(ask("Hey Jarvis, what's the weather like?"), ["place": "", "day": "today", "rain": "false"])
+        XCTAssertEqual(ask("Is it going to rain tomorrow"), ["place": "", "day": "tomorrow", "rain": "true"])
+        XCTAssertEqual(ask("will it rain on Friday in New York"), ["place": "new york", "day": "friday", "rain": "true"])
+        XCTAssertEqual(ask("weather this week"), ["place": "", "day": "week", "rain": "false"])
+        for s in ["open Weather", "what's the weather in the morning", "draw the weather in Paris", "if it rains tomorrow remind me to take an umbrella", "what was the weather in London in 1976", "is it going to rain during my meeting"] { XCTAssertNil(ask(s), s) }
+
+        let json = #"{"current":{"temperature_2m":28.8,"weather_code":51},"daily":{"time":["2027-01-02","2027-01-03","2027-01-04"],"weather_code":[80,0,95],"temperature_2m_max":[29.4,31.0,29.9],"temperature_2m_min":[24.9,24.3,24.6],"precipitation_probability_max":[88,5,null]}}"#
+        let f = Forecast(Data(json.utf8))!
+        XCTAssertEqual(f.say(.init(), place: "Singapore"), "It's 29 degrees in Singapore now, drizzle. Today: light showers, 25 to 29 degrees, with a 88% chance of rain.".replacingOccurrences(of: "a 88", with: "an 88"))
+        XCTAssertEqual(f.say(.init(day: "tomorrow", rain: true), place: "Singapore"), "Probably not. Tomorrow in Singapore: clear skies, with a 5% chance of rain.")
+        XCTAssertEqual(f.say(.init(day: "Monday"), place: "Singapore"), "Monday in Singapore: thunderstorms, 25 to 30 degrees.")
+        XCTAssertEqual(f.say(.init(day: "2027-03-01"), place: "Singapore"), "I can only see about two weeks ahead.")
+        XCTAssertNil(Forecast(Data("{}".utf8)))
+    }
 }

@@ -64,6 +64,8 @@ public final class Assistant: ObservableObject {
         talkKey = TalkKey.Key(rawValue: defaults.string(forKey: "jarvisTalkKey") ?? "") ?? .rightOption
         speakReplies = defaults.object(forKey: "jarvisSpeak") as? Bool ?? true
         voiceID = defaults.string(forKey: "jarvisVoice")
+        // 2.1: Sonnet is now as quick as Haiku here and plans better, so it became the default once.
+        if !defaults.bool(forKey: "jarvisSonnet210") { defaults.set(true, forKey: "jarvisSmart"); defaults.set(true, forKey: "jarvisSonnet210") }
         smartModel = defaults.bool(forKey: "jarvisSmart")
         speechLanguage = defaults.string(forKey: "jarvisSpeechLanguage") ?? ""
         avoidBluetoothMic = defaults.object(forKey: "jarvisBuiltInMic") as? Bool ?? true
@@ -171,6 +173,7 @@ public final class Assistant: ObservableObject {
 
     public func startListening() {
         guard enabled, allowPrompts, !listening else { return }
+        brain.getReady()
         Shortcuts.warm()
         Vocabulary.refresh()
         speaker.stop()
@@ -272,6 +275,7 @@ public final class Assistant: ObservableObject {
     private func cancelListening() {
         guard listening else { listener.cancel(); return }
         listening = false
+        brain.standDown()
         listener.cancel()
         model.voice.reset()
         answerPending(false)
@@ -308,10 +312,12 @@ public final class Assistant: ObservableObject {
         hideWork?.cancel()
         Haptics.tick()
         model.setAssistant(.init(phase: .typing))
+        brain.getReady()
     }
 
     private func closeTyping() {
         guard model.assistant?.phase == .typing else { return }
+        brain.standDown()
         model.setAssistant(nil)
     }
 
@@ -350,6 +356,7 @@ public final class Assistant: ObservableObject {
         // An app nobody has heard of was probably misheard: Claude can work out which one was meant.
         let misheard = { (p: AssistantPlan) in spoken && p.actions.contains { a in a["app"].map { Apps.find($0) == nil } ?? false } }
         if let plan = QuickIntent.parse(text), !misheard(plan), heard?.unsure != true {
+            brain.standDown()
             carryOut(plan, heard: text)
             return
         }
@@ -449,7 +456,7 @@ public final class Assistant: ObservableObject {
             say = ""
         }
         // These come back with their own answer.
-        if known.contains(where: { Studio.names.contains($0.name) || Self.own.contains($0.name) || $0.name == "show_me" }) { say = "" }
+        if known.contains(where: { Studio.names.contains($0.name) || Self.own.contains($0.name) || ["show_me", "weather", "calculate"].contains($0.name) }) { say = "" }
         next(known[...], Progress(heard: heard, say: say, routine: routine))
     }
 
@@ -500,6 +507,10 @@ public final class Assistant: ObservableObject {
             work(a, p) { finish($0) }
         } else if Self.own.contains(a.name) {
             doOwn(a) { finish($0) }
+        } else if a.name == "weather" {
+            weather(a, p) { finish($0) }
+        } else if a.name == "calculate" {
+            finish(SpokenMath.answer(a["expression"] ?? "").map { .init(say: $0) } ?? .init(say: "I couldn't work that out.", failed: true))
         } else if ActionCatalog.isRisky(a) {
             executor.prepare(a) { [weak self] r in
                 guard let self, self.job == me else { return }
@@ -594,6 +605,23 @@ public final class Assistant: ObservableObject {
                 self.busy = false
                 self.explain(e, heard: p.heard)
             case .failure(let e): done(.init(say: e.message, failed: true))
+            }
+        }
+    }
+
+    private func weather(_ a: AssistantAction, _ p: Progress, done: @escaping (Executor.Outcome) -> Void) {
+        let q = WeatherQuestion(place: a["place"] ?? "", day: a["day"] ?? "", rain: a["rain"] == "true"), me = job
+        working(p.heard, "Checking the forecast…")
+        Task { @MainActor [weak self] in
+            let r: Result<(place: String, forecast: Forecast), Error>
+            do { r = .success(try await Weather.ask(q)) } catch { r = .failure(error) }
+            guard let self, self.job == me else { return }
+            switch r {
+            case .success(let w):
+                // A whole week is easier to see than to hear, and a routine's answer has to stay until you're back.
+                if q.day == "week" || p.routine, let c = Weather.card(w.forecast, place: w.place) { self.cards.show(c) }
+                done(.init(say: w.forecast.say(q, place: w.place)))
+            case .failure(let e): done(.init(say: (e as? Weather.Problem)?.say ?? "I couldn't get the forecast.", failed: true))
             }
         }
     }
@@ -759,7 +787,12 @@ public final class Assistant: ObservableObject {
     }
 
     /// Test launches: log every step of real requests.
-    public func logSteps(_ log: @escaping (String) -> Void) { agent.log = log; studio.log = log; guide.log = log; cards.log = log }
+    public func logSteps(_ log: @escaping (String) -> Void) { agent.log = log; brain.log = log; studio.log = log; guide.log = log; cards.log = log }
+
+    /// Test launches: what holding the talk key does for Claude.
+    public func testGetReady() { brain.getReady() }
+    /// The city used when Settings has none.
+    public static var clockCity: String { Weather.clockCity }
 
     /// Test launches: rings a spot on screen for a moment.
     public func testRing() { guide.demo() }

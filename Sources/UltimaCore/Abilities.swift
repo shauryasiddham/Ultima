@@ -400,7 +400,7 @@ public enum AskMode: String, CaseIterable, Identifiable, Sendable {
     }
 
     /// Only looks or answers, so there's nothing to approve.
-    static let harmless: Set<String> = ["tell", "look_up", "show_visual", "read_screen", "read_file", "list_folder", "list_reminders", "show_me", "close_card", "show_island"]
+    static let harmless: Set<String> = ["tell", "look_up", "weather", "calculate", "show_visual", "read_screen", "read_file", "list_folder", "list_reminders", "show_me", "close_card", "show_island"]
 
     /// The one question to ask before a plan starts, or nil. Risky steps have their own, more exact question later.
     public func question(for actions: [AssistantAction]) -> String? {

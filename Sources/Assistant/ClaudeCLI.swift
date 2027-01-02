@@ -188,6 +188,8 @@ final class ClaudeSession: ScreenMind {
         }
     }
 
+    var isRunning: Bool { process.isRunning && !isClosed }
+
     private var isClosed: Bool { lock.lock(); defer { lock.unlock() }; return closed }
 
     func close() {

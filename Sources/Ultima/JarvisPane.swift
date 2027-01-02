@@ -21,6 +21,7 @@ struct JarvisPane: View {
     @State private var screenOK = false
     @State private var confirmClear = false
     @State private var apps: [String] = []
+    @AppStorage("jarvisCity") private var city = ""
 
     init(jarvis: Assistant, appearance: IslandAppearance, applyAccessibility: @escaping () -> Void, requestAccessibility: @escaping () -> Void) {
         self.jarvis = jarvis
@@ -134,7 +135,15 @@ struct JarvisPane: View {
             } header: {
                 Text("Brain")
             } footer: {
-                FormNote("Everyday requests (volume, brightness, apps, windows, timers, music, Wi‑Fi…) run instantly on this Mac. Anything else goes to Claude using your Claude subscription, no API keys. For jobs inside an app or website, the buttons and text of the app in front (and sometimes a picture of its window) go to Claude while it works. Press Esc or your talk key to stop it. Jarvis asks first as you chose under Asking First, never types passwords, and never touches Photos Taken. Documents and your screen are only sent when you ask about them, and never in a request that can also reach the web. Fast answers in about 3 seconds; Smartest takes a little longer, and is always used for jobs inside apps.")
+                FormNote("Everyday requests (volume, brightness, apps, windows, timers, music, Wi‑Fi, sums…) run instantly on this Mac. Anything else goes to Claude using your Claude subscription, no API keys. For jobs inside an app or website, the buttons and text of the app in front (and sometimes a picture of its window) go to Claude while it works. Press Esc or your talk key to stop it. Jarvis asks first as you chose under Asking First, never types passwords, and never touches Photos Taken. Documents and your screen are only sent when you ask about them, and never in a request that can also reach the web. Claude starts getting ready when you press your talk key, but nothing is sent until you have asked. Fast and Smartest take about the same time. Smartest plans better but may use up your Claude limits sooner, and is always used for jobs inside apps.")
+            }
+
+            Section {
+                TextField("Your city", text: $city, prompt: Text(Assistant.clockCity))
+            } header: {
+                Text("Weather")
+            } footer: {
+                FormNote("Leave it empty to use \(Assistant.clockCity), from your Mac's clock. Only the city goes to the weather service, never your exact location. Weather data by Open-Meteo.com.")
             }
 
             Section {
