@@ -5,6 +5,82 @@ import AppKit
 
 // MARK: - Effects
 
+/// A wheel of colours that the graphics chip turns by itself. Painting a turned `AngularGradient` for every frame took
+/// 40% of a processor core and made the whole app stutter, so never do that: mask one of these instead.
+public struct ColorWheel: NSViewRepresentable {
+    let colors: [Color]
+    /// Seconds for one turn; nil stands still.
+    let period: Double?
+    public init(_ colors: [Color], period: Double?) { self.colors = colors; self.period = period }
+
+    public func makeNSView(context: Context) -> Wheel { Wheel() }
+    public func updateNSView(_ v: Wheel, context: Context) {
+        v.paint(colors.map { NSColor($0).cgColor })
+        v.turn(Motion.reduceMotion ? nil : period)
+    }
+
+    public final class Wheel: NSView {
+        private let wheel = CAGradientLayer()
+        private var period: Double?
+
+        init() {
+            super.init(frame: .zero)
+            wantsLayer = true
+            layer?.masksToBounds = true
+            wheel.type = .conic
+            wheel.startPoint = CGPoint(x: 0.5, y: 0.5)
+            wheel.endPoint = CGPoint(x: 1, y: 0.5)
+            layer?.addSublayer(wheel)
+        }
+        required init?(coder: NSCoder) { fatalError() }
+
+        public override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        func paint(_ colors: [CGColor]) {
+            guard wheel.colors as? [CGColor] != colors else { return }
+            still { wheel.colors = colors }
+        }
+
+        func turn(_ new: Double?) {
+            guard new != period else { return }
+            period = new
+            start()
+        }
+
+        private func start() {
+            let angle = (wheel.presentation()?.value(forKeyPath: "transform.rotation.z") as? Double) ?? 0
+            wheel.removeAnimation(forKey: "turn")
+            guard let period, window != nil else { return }
+            let a = CABasicAnimation(keyPath: "transform.rotation.z")
+            a.fromValue = angle
+            a.toValue = angle - 2 * Double.pi
+            a.duration = period
+            a.repeatCount = .infinity
+            a.isRemovedOnCompletion = false
+            wheel.add(a, forKey: "turn")
+        }
+
+        public override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            start()
+        }
+
+        public override func layout() {
+            super.layout()
+            still {
+                // Only ever grows, so an edge that changes size doesn't repaint it each time.
+                let side = max(wheel.bounds.width, ceil(hypot(bounds.width, bounds.height)))
+                wheel.bounds = CGRect(x: 0, y: 0, width: side, height: side)
+                wheel.position = CGPoint(x: bounds.midX, y: bounds.midY)
+            }
+        }
+
+        private func still(_ change: () -> Void) {
+            CATransaction.begin(); CATransaction.setDisableActions(true); change(); CATransaction.commit()
+        }
+    }
+}
+
 /// Light that wanders slowly around an edge (Fancy).
 public struct RunningLight<S: Shape>: View {
     let shape: S
@@ -14,16 +90,16 @@ public struct RunningLight<S: Shape>: View {
     public init(shape: S, colors: [Color], width: CGFloat = 1.5, paused: Bool = false) { self.shape = shape; self.colors = colors; self.width = width; self.paused = paused }
 
     public var body: some View {
-        let a = colors.first ?? .purple, b = colors.last ?? .cyan
-        TimelineView(.animation(minimumInterval: 1.0 / 24, paused: paused || Motion.reduceMotion)) { c in
-            let angle = Angle.degrees(c.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 12) * 30)
-            let paint = AngularGradient(colors: [a, .white.opacity(0.9), b, b.opacity(0.25), a.opacity(0.25), a], center: .center, angle: angle)
-            ZStack {
-                shape.stroke(paint, lineWidth: width * 3).blur(radius: 6).opacity(0.55)
-                shape.stroke(paint, lineWidth: width)
+        let a = colors.first ?? .purple, b = colors.last ?? .cyan, room: CGFloat = 20
+        ColorWheel([a, .white.opacity(0.9), b, b.opacity(0.25), a.opacity(0.25), a], period: paused ? nil : 12)
+            .padding(-room)
+            .mask {
+                ZStack {
+                    shape.stroke(.white, lineWidth: width * 3).blur(radius: 6).opacity(0.55)
+                    shape.stroke(.white, lineWidth: width)
+                }
             }
-        }
-        .allowsHitTesting(false)
+            .allowsHitTesting(false)
     }
 }
 

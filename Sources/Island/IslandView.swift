@@ -908,26 +908,83 @@ struct IslandBar: View {
     }
 }
 
+/// The dancing bars next to the music. Core Animation moves them, so they cost nothing; as a SwiftUI animation they
+/// redrew the island 60 times a second and never stopped, not even when the music did.
 struct Waveform: View {
     let playing: Bool
     var colors: [Color] = [.pink, .orange]
-    @State private var phase = false
 
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(0..<4, id: \.self) { i in
-                Pill()
-                    .fill(LinearGradient(colors: colors, startPoint: .bottom, endPoint: .top))
-                    .frame(width: 3, height: playing ? (phase ? [10, 16, 7, 13][i] : [14, 6, 15, 8][i]) : 3)
+        WaveformBars(playing: playing && !Motion.reduceMotion, colors: colors, square: [.pixel, .terminal].contains(Look.current))
+            .frame(width: 18, height: 16)
+            .accessibilityHidden(true)
+    }
+}
+
+private struct WaveformBars: NSViewRepresentable {
+    let playing: Bool
+    let colors: [Color]
+    let square: Bool
+
+    func makeNSView(context: Context) -> Bars { Bars() }
+    func updateNSView(_ v: Bars, context: Context) { v.show(playing: playing, colors: colors.map { NSColor($0).cgColor }, square: square) }
+
+    final class Bars: NSView {
+        private let bars = (0..<4).map { _ in CAGradientLayer() }
+        private var playing = false
+
+        init() {
+            super.init(frame: NSRect(x: 0, y: 0, width: 18, height: 16))
+            wantsLayer = true
+            for (i, b) in bars.enumerated() {
+                b.startPoint = CGPoint(x: 0.5, y: 0); b.endPoint = CGPoint(x: 0.5, y: 1)
+                b.bounds = CGRect(x: 0, y: 0, width: 3, height: 3)
+                b.position = CGPoint(x: 1.5 + CGFloat(i) * 5, y: 8)
+                layer?.addSublayer(b)
             }
         }
-        .frame(height: 16)
-        .onAppear { if playing { animate() } }
-        .onChange(of: playing) { _, p in if p { animate() } }
-    }
+        required init?(coder: NSCoder) { fatalError() }
 
-    private func animate() {
-        withAnimation(.easeInOut(duration: 0.42).repeatForever(autoreverses: true)) { phase.toggle() }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        func show(playing now: Bool, colors: [CGColor], square: Bool) {
+            CATransaction.begin(); CATransaction.setDisableActions(true)
+            for b in bars {
+                if b.colors as? [CGColor] != colors { b.colors = colors }
+                b.cornerRadius = square ? 0 : 1.5
+            }
+            CATransaction.commit()
+            if now != playing { playing = now; dance() }
+        }
+
+        private func dance() {
+            for (i, b) in bars.enumerated() {
+                let height = b.presentation()?.bounds.height ?? 3
+                b.removeAllAnimations()
+                if playing {
+                    guard window != nil else { continue }
+                    let a = CABasicAnimation(keyPath: "bounds.size.height")
+                    a.fromValue = [14, 6, 15, 8][i]
+                    a.toValue = [10, 16, 7, 13][i]
+                    a.duration = 0.42
+                    a.autoreverses = true
+                    a.repeatCount = .infinity
+                    a.isRemovedOnCompletion = false
+                    a.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                    b.add(a, forKey: "dance")
+                } else if height > 3 {
+                    let a = CABasicAnimation(keyPath: "bounds.size.height")
+                    a.fromValue = height
+                    a.duration = 0.25
+                    b.add(a, forKey: "rest")
+                }
+            }
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            dance()
+        }
     }
 }
 

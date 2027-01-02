@@ -331,14 +331,13 @@ struct AssistantGlow: View {
     let thinking: Bool
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60)) { context in
-            let t = context.date.timeIntervalSinceReferenceDate
-            shape
-                .stroke(AngularGradient(colors: colors + [.cyan, .white, colors.first ?? .blue], center: .center,
-                                        angle: .degrees(t * (thinking ? 220 : 110))), lineWidth: 2)
-                .blur(radius: 1)
-                .mask(LinearGradient(colors: [.clear, .white, .white], startPoint: .top, endPoint: .bottom))
-        }
+        ColorWheel(colors + [.cyan, .white, colors.first ?? .blue], period: thinking ? 1.6 : 3.3)
+            .padding(-6)
+            .mask {
+                shape.stroke(.white, lineWidth: 2)
+                    .blur(radius: 1)
+                    .mask(LinearGradient(colors: [.clear, .white, .white], startPoint: .top, endPoint: .bottom).padding(.horizontal, -4).padding(.bottom, -4))
+            }
         .allowsHitTesting(false)
     }
 }
