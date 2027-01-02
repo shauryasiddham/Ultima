@@ -75,6 +75,13 @@ only ever ask them to copy-paste a command or click something specific.
       (`jarvisLogo` = reactor|bars|hexagon). Verified on the Mac: Calculator and Safari tasks through Claude, folder create + rename,
       delete question (no answer = no; file kept), text question shown. NOT verified: really sending a text, writing an email,
       Esc / talk key stopping a task, the Sign In button, window pictures (Screen Recording), speech.
+- [ ] 3.2.0 (NOT published yet: the Mac fell asleep during the last check) Dead click areas, found with the new `--click-test FILE` (presses every button at its centre and corners, then slides off so nothing
+      happens; clicks the Settings menu for real). Worst one: in every look but Original, the Settings menu sat under the window's title bar, so "General" and half of "Look" took no clicks; those looks
+      now use their own two columns instead of NavigationSplitView (+ `WindowChrome`). Rule: a button drawn by its own label uses `BoxButtonStyle(least:)`, never `.plain`/`.borderless`, and
+      `contentShape(Rectangle())`. Also "Speak" (Settings › Jarvis › Voice; `jarvisSpeakPart` = whole|first|word, UltimaCore/SpokenPart.swift): everything still shows in the island.
+      Passed: 102 tests, all ten menu rows open (Fancy), island and Settings buttons drawn by us. The test can't press Apple's own buttons (it prints DEAD for them: not proof either way).
+      Still to do: read /tmp/click-fancy.txt and /tmp/click-classic.txt, compare the user's settings with /tmp/ult-prefs.plist (the test briefly changes the island layout and AI choice and puts them
+      back), hear/log the three Speak choices, then release. The user called the 3.1.0 voice "definitely better" but not very appealing.
 - [x] 3.1.0 (published) Natural voice: Kokoro (Apache 2.0), on the Mac. NaturalVoice.swift downloads it (Settings › Jarvis › Voice, or `--get-voice`; 360 MB, pinned by SHA-256) into
       Application Support/Ultima/Voice; `UltimaVoice` (Sources/UltimaVoice/main.c, in Contents/Helpers) loads the engine, ~790 MB while awake, closed 45 s after the last word, started early
       by `Speaker.getReady()`. First sound 0.4-0.8 s after the answer. Automatic for Ultron = Michael; `natural.*` voice ids. The engine must stay at sherpa-onnx 1.13.8: 2.x silently leaves out
@@ -139,7 +146,7 @@ The cloud session is Linux and cannot build macOS apps. Builds run on the user's
 - Dev launch flags (Sources/Ultima/DevHooks.swift): `--show-command-bar --query "x" --move N --show-settings
   --show-onboarding --onboarding-step N --settings-pane "Command Bar" --island-demo --expand-island --ask "q" --wait N
   --fan-test --screen-test FILE|read --autoquit-test BUNDLE_ID --island-page home|controls|apps|camera --hud volume|brightness|keyboard|mic
-  --device-demo --cleaning-demo --fullscreen-test --hud-fullscreen-test DIR|none --assistant "request" --spoken --dictation-test DIR --type-test TEXT --assistant-demo typing|listening|thinking|answer|confirm --enter --page-test DIR --mic-test --voice-test FILE.caf --motion-test DIR|none --get-voice --snapshot DIR --real`.
+  --device-demo --cleaning-demo --fullscreen-test --hud-fullscreen-test DIR|none --assistant "request" --spoken --dictation-test DIR --type-test TEXT --assistant-demo typing|listening|thinking|answer|confirm --enter --page-test DIR --mic-test --voice-test FILE.caf --motion-test DIR|none --get-voice --click-test FILE --snapshot DIR --real`.
   `--real` saves windows as the screen shows them; lay them over grey with ffmpeg before judging glows (see-through pixels look solid otherwise). Try a look without saving it: `-look pixel`.
   `--assistant` really runs the request (use harmless ones). `--cleaning-demo` only draws the banner; it never blocks the keyboard. Any dev flag skips onboarding and the Downloads watcher (no prompts). Snapshots render Ultima's own windows to PNG (no Screen Recording needed;
   vibrancy doesn't render in them). The remote session cannot run `screencapture`.
