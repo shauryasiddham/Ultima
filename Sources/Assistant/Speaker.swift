@@ -1,51 +1,191 @@
 import AVFoundation
+import ObjCSafety
 import UltimaCore
 
-/// Jarvis's voice: a natural Apple voice you pick in Settings. Short replies only.
-final class Speaker: NSObject {
-    private let synth = AVSpeechSynthesizer()
+/// The assistant's voice. Jarvis is a plain Apple voice; Ultron is an American one, lowered and run through a little
+/// metal (`MachineVoice`). Used from the main thread only.
+final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
+    private var synth = AVSpeechSynthesizer()
+    private var engine: AVAudioEngine?
+    private var whenSpoken: (() -> Void)?
     var voiceID: String?
     var rate: Float = 0.52
 
-    var isSpeaking: Bool { synth.isSpeaking }
-
     func say(_ text: String) {
         stop()
-        let clean = text.replacingOccurrences(of: "*", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty else { return }
-        let u = AVSpeechUtterance(string: clean)
-        u.voice = voiceID.flatMap(AVSpeechSynthesisVoice.init(identifier:)) ?? Self.bestVoice()
-        u.rate = rate
-        // Ultron: lower and a touch slower.
-        if Persona.current == .ultron {
-            let villain = UltronManner.current == .villain
-            u.pitchMultiplier = villain ? 0.62 : 0.76
-            u.rate = rate * (villain ? 0.9 : 0.96)
+        guard let u = utterance(text) else { return }
+        guard MachineVoice.isOn else { return synth.speak(u) }
+        render(u) { [weak self] sound in
+            guard let self else { return }
+            guard let sound, self.play(sound, MachineVoice(for: u.voice)) else { return self.synth.speak(u) }
         }
-        u.prefersAssistiveTechnologySettings = false
-        synth.speak(u)
     }
 
     func stop() {
-        if synth.isSpeaking { synth.stopSpeaking(at: .immediate) }
+        whenSpoken = nil
+        // A new one each time: stopping one that is still writing leaves it in a muddle.
+        if synth.delegate != nil || synth.isSpeaking { synth.delegate = nil; synth.stopSpeaking(at: .immediate); synth = AVSpeechSynthesizer() }
+        if let e = engine { _ = ObjCSafety.catching { e.stop() }; engine = nil }
     }
 
-    /// Voices for the user's language, best quality first.
+    private func utterance(_ text: String) -> AVSpeechUtterance? {
+        let clean = text.replacingOccurrences(of: "*", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return nil }
+        let u = AVSpeechUtterance(string: clean)
+        u.voice = voiceID.flatMap(AVSpeechSynthesisVoice.init(identifier:)) ?? Self.bestVoice()
+        u.rate = rate
+        if Persona.current == .ultron { u.rate = rate * (UltronManner.current == .villain ? 0.9 : 0.96) }
+        u.prefersAssistiveTechnologySettings = false
+        return u
+    }
+
+    // MARK: The machine's voice
+
+    /// The spoken words as sound, without playing them. Takes 0.2 to 0.5 s however long the text.
+    private func render(_ u: AVSpeechUtterance, _ done: @escaping (AVAudioPCMBuffer?) -> Void) {
+        var pieces: [AVAudioPCMBuffer] = []
+        whenSpoken = { [weak self] in
+            self?.whenSpoken = nil
+            self?.synth.delegate = nil
+            done(Self.join(pieces))
+        }
+        synth.delegate = self
+        synth.write(u) { b in
+            guard let b = b as? AVAudioPCMBuffer, b.frameLength > 0 else { return }
+            DispatchQueue.main.async { pieces.append(b) }
+        }
+    }
+
+    func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) {
+        DispatchQueue.main.async { if s === self.synth { self.whenSpoken?() } }
+    }
+
+    private static func join(_ pieces: [AVAudioPCMBuffer]) -> AVAudioPCMBuffer? {
+        guard let rate = pieces.first?.format.sampleRate,
+              let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1) else { return nil }
+        let quiet = AVAudioFrameCount(rate * 0.35)   // room for the echo to die away
+        let length = pieces.reduce(0) { $0 + $1.frameLength } + quiet
+        guard let all = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: length), let out = all.floatChannelData?[0] else { return nil }
+        var at = 0
+        for p in pieces {
+            let n = Int(p.frameLength)
+            if let f = p.floatChannelData { for i in 0..<n { out[at + i] = f[0][i] } }
+            else if let f = p.int16ChannelData { for i in 0..<n { out[at + i] = Float(f[0][i]) / 32768 } }
+            else { return nil }
+            at += n
+        }
+        for i in at..<Int(length) { out[i] = 0 }
+        all.frameLength = length
+        return all
+    }
+
+    private func play(_ sound: AVAudioPCMBuffer, _ voice: MachineVoice) -> Bool {
+        let e = AVAudioEngine()   // fresh, so it follows a change of headphones
+        var started = false
+        let problem = ObjCSafety.catching {
+            let player = voice.build(in: e, format: sound.format)
+            do { try e.start() } catch { return }
+            player.scheduleBuffer(sound, completionCallbackType: .dataPlayedBack) { [weak self, weak e] _ in
+                DispatchQueue.main.async {
+                    guard let self, let e, self.engine === e else { return }
+                    _ = ObjCSafety.catching { e.stop() }
+                    self.engine = nil
+                }
+            }
+            player.play()
+            started = true
+        }
+        guard problem == nil, started else { return false }
+        engine = e
+        return true
+    }
+
+    /// Saves what would be heard, for tests. Makes no sound.
+    func save(_ text: String, to url: URL, done: @escaping (String) -> Void) {
+        guard let u = utterance(text) else { return done("nothing to say") }
+        render(u) { sound in
+            guard let sound else { return done("no sound") }
+            let e = AVAudioEngine()
+            var said = "failed"
+            let problem = ObjCSafety.catching {
+                do {
+                    try e.enableManualRenderingMode(.offline, format: sound.format, maximumFrameCount: 4096)
+                    let player = MachineVoice(for: u.voice).build(in: e, format: sound.format)
+                    try e.start()
+                    player.scheduleBuffer(sound, completionHandler: nil)
+                    player.play()
+                    let file = try AVAudioFile(forWriting: url, settings: sound.format.settings)
+                    guard let b = AVAudioPCMBuffer(pcmFormat: sound.format, frameCapacity: 4096) else { return }
+                    while e.manualRenderingSampleTime < AVAudioFramePosition(sound.frameLength) {
+                        guard try e.renderOffline(4096, to: b) == .success else { break }
+                        try file.write(from: b)
+                    }
+                    said = "\(u.voice?.identifier ?? "default voice"), \(Double(sound.frameLength) / sound.format.sampleRate) s"
+                } catch { said = "\(error)" }
+            }
+            done(problem ?? said)
+        }
+    }
+
+    // MARK: Choosing a voice
+
+    /// Voices for the user's language that apps may use, best quality first.
     static func voices() -> [AVSpeechSynthesisVoice] {
         let lang = Locale.current.language.languageCode?.identifier ?? "en"
         return AVSpeechSynthesisVoice.speechVoices()
-            .filter { $0.language.hasPrefix(lang) && !$0.voiceTraits.contains(.isNoveltyVoice) }
-            .sorted { ($0.quality.rawValue, $0.name) > ($1.quality.rawValue, $1.name) }
+            .filter { $0.language.hasPrefix(lang) && !$0.voiceTraits.contains(.isNoveltyVoice) && usable($0) }
+            .sorted { ($0.quality.rawValue, $1.name) > ($1.quality.rawValue, $0.name) }
+    }
+
+    /// macOS also lists Siri's voices, but quietly speaks with another voice when an app asks for one.
+    private static func usable(_ v: AVSpeechSynthesisVoice) -> Bool {
+        !v.identifier.contains(".siri.") && AVSpeechSynthesisVoice(identifier: v.identifier) != nil
     }
 
     static func bestVoice() -> AVSpeechSynthesisVoice? {
+        let all = voices()
         let region = Locale.current.identifier.replacingOccurrences(of: "_", with: "-")
-        var all = voices()
+        let natural = all.filter { $0.quality != .default }
         if Persona.current == .ultron {
-            let deep = all.filter { $0.gender == .male }
-            if !deep.isEmpty { all = deep; return all.first { $0.language == region && $0.quality != .default } ?? all.first { $0.quality != .default } ?? all.first { $0.language == region } ?? all.first }
+            // American and male: a natural one if you've downloaded it, else the deepest that comes with macOS.
+            return natural.first { $0.language == "en-US" && $0.gender == .male }
+                ?? all.first { $0.identifier.hasSuffix("eloquence.en-US.Rocko") }
+                ?? all.first { $0.language == "en-US" && $0.gender == .male } ?? all.first { $0.gender == .male } ?? all.first
         }
-        return all.first { $0.language == region && $0.quality != .default } ?? all.first { $0.quality != .default }
-            ?? AVSpeechSynthesisVoice(language: region) ?? all.first
+        return natural.first { $0.language == region } ?? natural.first ?? AVSpeechSynthesisVoice(language: region) ?? all.first
+    }
+}
+
+/// What turns an Apple voice into Ultron: lower, more chest, and a very short echo that rings like metal.
+struct MachineVoice {
+    static let key = "ultronMetal"
+    static var isOn: Bool { Persona.current == .ultron }
+    private let cents: Float
+    private let metal: Bool
+
+    init(for voice: AVSpeechSynthesisVoice?) {
+        let villain = UltronManner.current == .villain
+        // Rocko is already deep (82 Hz); natural men's voices sit around 110.
+        let deep = voice?.identifier.hasSuffix(".Rocko") == true || voice?.identifier.hasSuffix(".Ralph") == true
+        cents = deep ? (villain ? -150 : 0) : (villain ? -480 : -300)
+        metal = UserDefaults.standard.object(forKey: Self.key) as? Bool ?? true
+    }
+
+    func build(in e: AVAudioEngine, format: AVAudioFormat) -> AVAudioPlayerNode {
+        let player = AVAudioPlayerNode(), pitch = AVAudioUnitTimePitch(), eq = AVAudioUnitEQ(numberOfBands: 2)
+        pitch.pitch = cents
+        eq.bands[0].filterType = .lowShelf; eq.bands[0].frequency = 160; eq.bands[0].gain = 4; eq.bands[0].bypass = false
+        eq.bands[1].filterType = .parametric; eq.bands[1].frequency = 2600; eq.bands[1].bandwidth = 1.2; eq.bands[1].gain = 2.5; eq.bands[1].bypass = false
+        var chain: [AVAudioNode] = [player, pitch, eq]
+        if metal {
+            let ring = AVAudioUnitDelay(), room = AVAudioUnitReverb()
+            ring.delayTime = 0.009; ring.feedback = 32; ring.lowPassCutoff = 9000; ring.wetDryMix = 26
+            room.loadFactoryPreset(.smallRoom); room.wetDryMix = 9
+            chain += [ring, room]
+        }
+        chain.forEach { e.attach($0) }
+        for (a, b) in zip(chain, chain.dropFirst()) { e.connect(a, to: b, format: format) }
+        e.connect(chain[chain.count - 1], to: e.mainMixerNode, format: format)
+        return player
     }
 }

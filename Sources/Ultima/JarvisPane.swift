@@ -209,9 +209,14 @@ struct JarvisPane: View {
                     ForEach(voices, id: \.id) { Text($0.name).tag($0.id) }
                 }
                 .disabled(!jarvis.speakReplies)
+                if jarvis.persona == .ultron {
+                    Toggle("Metallic sound", isOn: $jarvis.metalVoice).disabled(!jarvis.speakReplies)
+                }
                 Button("Preview Voice") { jarvis.previewVoice() }
                     .disabled(!jarvis.speakReplies)
-                FormNote("For a more natural voice, download an Enhanced or Premium voice in System Settings › Accessibility › Spoken Content › System Voice › Manage Voices, then pick it here.")
+                FormNote(jarvis.persona == .ultron
+                    ? "The voices that come with macOS sound robotic. For a natural, deep American one, open System Settings › Accessibility › Spoken Content › System Voice › Manage Voices, and download Evan or Nathan (Enhanced) under English (US). Automatic then uses it by itself."
+                    : "For a more natural voice, download an Enhanced or Premium voice in System Settings › Accessibility › Spoken Content › System Voice › Manage Voices, then pick it here.")
             }
 
             Section {

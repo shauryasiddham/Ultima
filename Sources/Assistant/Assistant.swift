@@ -151,10 +151,16 @@ public final class Assistant: ObservableObject {
     public static func voices() -> [(id: String, name: String)] {
         Speaker.voices().map { v in
             let q = v.quality == .premium ? " (Premium)" : (v.quality == .enhanced ? " (Enhanced)" : "")
-            return (v.identifier, v.name + q)
+            let place = Locale.current.localizedString(forRegionCode: String(v.language.suffix(2))) ?? v.language
+            return (v.identifier, "\(v.name), \(place)\(q)")
         }
     }
 
+    /// The ring of metal in Ultron's voice.
+    @Published public var metalVoice: Bool = UserDefaults.standard.object(forKey: MachineVoice.key) as? Bool ?? true {
+        didSet { defaults.set(metalVoice, forKey: MachineVoice.key) }
+    }
+    public func saveVoice(_ text: String, to url: URL, done: @escaping (String) -> Void) { speaker.save(text, to: url, done: done) }
     public func previewVoice() { speaker.say(persona.sample(manner)) }
 
     public func requestAccess(_ done: @escaping (Bool) -> Void = { _ in }) {
