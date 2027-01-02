@@ -355,13 +355,19 @@ enum DevHooks {
                 var dead: [String] = []
                 for (spot, x, y) in spots {
                     let before = presses
-                    mouse(.leftMouseDown, NSPoint(x: x, y: y), w)
-                    try? await Task.sleep(for: .milliseconds(45))
-                    mouse(.leftMouseDragged, NSPoint(x: -900, y: -900), w)
-                    try? await Task.sleep(for: .milliseconds(15))
-                    mouse(.leftMouseUp, NSPoint(x: -900, y: -900), w)
-                    try? await Task.sleep(for: .milliseconds(25))
+                    for hold in [45, 200] where presses == before {   // once more, slower, in case the app was busy
+                        mouse(.leftMouseDown, NSPoint(x: x, y: y), w)
+                        try? await Task.sleep(for: .milliseconds(hold))
+                        mouse(.leftMouseDragged, NSPoint(x: -900, y: -900), w)
+                        try? await Task.sleep(for: .milliseconds(15))
+                        mouse(.leftMouseUp, NSPoint(x: -900, y: -900), w)
+                        try? await Task.sleep(for: .milliseconds(25))
+                    }
                     if presses == before { dead.append(spot) }
+                }
+                // Apple's own buttons don't report presses; being on top is what counts.
+                if dead.count == 5, let hit = w.contentView?.superview?.hitTest(NSPoint(x: b.midX, y: b.midY)), String(describing: type(of: hit)).contains("AppKitButton") {
+                    log("apple \(title)\((hit as? NSControl)?.isEnabled == false ? " (switched off)" : "")"); continue
                 }
                 log("\(dead.isEmpty ? "ok  " : dead.count == 5 ? "DEAD" : "part") \(title) \(Int(b.width))x\(Int(b.height))\(dead.isEmpty || dead.count == 5 ? "" : " dead: " + dead.joined(separator: ", "))")
             }

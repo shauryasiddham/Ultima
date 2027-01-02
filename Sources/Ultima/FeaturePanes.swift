@@ -225,6 +225,7 @@ struct WidgetRow: View {
         HStack(spacing: Space.m) {
             Toggle(isOn: Binding(get: { slot.enabled }, set: { v in update { $0.enabled = v } })) {
                 Label(slot.kind.title, systemImage: slot.kind.symbol)
+                    .contentShape(Rectangle())   // or the gap between icon and name ignores clicks
             }
             .toggleStyle(.checkbox)
             Spacer()
