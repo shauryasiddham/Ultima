@@ -75,6 +75,13 @@ only ever ask them to copy-paste a command or click something specific.
       (`jarvisLogo` = reactor|bars|hexagon). Verified on the Mac: Calculator and Safari tasks through Claude, folder create + rename,
       delete question (no answer = no; file kept), text question shown. NOT verified: really sending a text, writing an email,
       Esc / talk key stopping a task, the Sign In button, window pictures (Screen Recording), speech.
+- [x] 2.1.0 (published) Faster Jarvis, measured on the Mac (planning step, median of 6): 2.81 s → 1.35 s. ~1 s of the old wait was the one-shot `claude -p`
+      taking that long to EXIT after answering (now a `ClaudeSession`, read until "result", then closed); ~0.4 s is `Brain.getReady()`
+      starting Claude when the talk key is held or the text box opens (230 MB, let go after 120 s, on cancel, or when an instant command didn't need it).
+      So `Brain.instructions` must stay the same for every request; anything about the moment goes in `Brain.situation`. Sonnet is the default (once, `jarvisSonnet210`).
+      Instant weather (Open-Meteo, no key; `jarvisCity`, else the clock's city) and sums/units (`SpokenMath`), in UltimaCore/Quick.swift.
+      NOT verified: early start through the real talk key (tested with `--assistant "…" --ready`). Never test with requests that could message people:
+      the user may have set Never ask. Proposed next: a plan that can use one action's result for the next, direct Mail/Calendar control, Terminal last.
 - [x] 2.0.0 (published) Jarvis abilities: cards (diagrams, charts, tables, timelines, mind maps, maths, quizzes, 3D), web answers,
       reading the screen/an area/documents, writing Word/PDF/text/CSV/web pages, editing files with a diff + Undo, rewriting selected
       text, "show me how" rings, reminders and routines, My Apps (`jarvisApps`; user's: notes=Folio, browser=Prime), taught how-tos,
