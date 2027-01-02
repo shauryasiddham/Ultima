@@ -75,6 +75,13 @@ only ever ask them to copy-paste a command or click something specific.
       (`jarvisLogo` = reactor|bars|hexagon). Verified on the Mac: Calculator and Safari tasks through Claude, folder create + rename,
       delete question (no answer = no; file kept), text question shown. NOT verified: really sending a text, writing an email,
       Esc / talk key stopping a task, the Sign In button, window pictures (Screen Recording), speech.
+- [x] 3.0.0 (published) Ultron and looks. Settings › Look: Original, Fancy, Pixelated, Terminal, Minimal (`Look.current`, key `look`) plus a colour theme
+      (first preset "Ultron Red"); applies to island, command bar, pop-ups, cards and Settings. `Persona` jarvis|ultron (`assistantPersona`, Ultron by default, switched on once
+      via `ultronIntroduced`; each one's colours, logo and voice are kept under `personaStyle.<id>` by `PersonaSwitch`) and `UltronManner` cold|villain. Verified on the Mac: 99 tests,
+      pictures of the looks, replies in both manners, ~2% CPU with the island open in every look, silent playback and interrupting of the voice.
+      VOICE: macOS lists Siri voices (`com.apple.siri.*`) that apps can't use and silently speaks with Daniel (British) instead: never pick them. Ultron = en-US male natural voice if
+      downloaded, else Eloquence Rocko, rendered with `write` and played through `MachineVoice` (pitch, EQ, 9 ms echo). Effects need 44.1 kHz, so a mixer converts first.
+      NOT verified: how the voice sounds to a person, Evan/Nathan (not installed), clicking between Jarvis and Ultron by hand.
 - [x] 2.1.0 (published) Faster Jarvis, measured on the Mac (planning step, median of 6): 2.81 s → 1.35 s. ~1 s of the old wait was the one-shot `claude -p`
       taking that long to EXIT after answering (now a `ClaudeSession`, read until "result", then closed); ~0.4 s is `Brain.getReady()`
       starting Claude when the talk key is held or the text box opens (230 MB, let go after 120 s, on cancel, or when an instant command didn't need it).
@@ -118,7 +125,8 @@ The cloud session is Linux and cannot build macOS apps. Builds run on the user's
 - Dev launch flags (Sources/Ultima/DevHooks.swift): `--show-command-bar --query "x" --move N --show-settings
   --show-onboarding --onboarding-step N --settings-pane "Command Bar" --island-demo --expand-island --ask "q" --wait N
   --fan-test --screen-test FILE|read --autoquit-test BUNDLE_ID --island-page home|controls|apps|camera --hud volume|brightness|keyboard|mic
-  --device-demo --cleaning-demo --fullscreen-test --hud-fullscreen-test DIR|none --assistant "request" --spoken --dictation-test DIR --type-test TEXT --assistant-demo typing|listening|thinking|answer|confirm --enter --page-test DIR --mic-test --snapshot DIR`.
+  --device-demo --cleaning-demo --fullscreen-test --hud-fullscreen-test DIR|none --assistant "request" --spoken --dictation-test DIR --type-test TEXT --assistant-demo typing|listening|thinking|answer|confirm --enter --page-test DIR --mic-test --voice-test FILE.caf --snapshot DIR --real`.
+  `--real` saves windows as the screen shows them; lay them over grey with ffmpeg before judging glows (see-through pixels look solid otherwise). Try a look without saving it: `-look pixel`.
   `--assistant` really runs the request (use harmless ones). `--cleaning-demo` only draws the banner; it never blocks the keyboard. Any dev flag skips onboarding and the Downloads watcher (no prompts). Snapshots render Ultima's own windows to PNG (no Screen Recording needed;
   vibrancy doesn't render in them). The remote session cannot run `screencapture`.
 
@@ -155,7 +163,9 @@ No .xcodeproj: Package.swift is the project. Don't add SwiftPM *resources* to ta
   Ranker (weights in `Ranker.Weight`), Calculator (Pratt parser), UnitConverter, NumberDisplay.
 - `DesignSystem`: tokens (Space, Radius, Typography, Palette, Elevation, Motion, Haptics) and
   components (GlassBackground, panelSurface, Keycap, ShortcutHint, SectionHeader, SymbolTile, button styles).
-  Every view uses these and never hard-codes values.
+  Every view uses these and never hard-codes values. Looks: write `Pill()`, `Dot()`, `Box(radius)`, `Glyph("symbol")`, `.uiFont(size, weight)`, `Color.ink`, `Color.neon`
+  instead of Capsule/Circle/RoundedRectangle/Image(systemName:)/.font(.system)/.white, or the view won't follow the chosen look (Look.swift, Surfaces.swift).
+  Pixel font: Support/PixelFont.ttf (Jersey 10, OFL licence next to it).
 - `SystemKit`: HotKey (Carbon RegisterEventHotKey, no permissions), KeyCombo, SystemActions, AppleScript, Shell, IconCache, AppPaths.
 - `CommandBar`: non-activating NSPanel + SwiftUI. SearchEngine ranks in-memory sources synchronously
   per keystroke; Spotlight file results (NSMetadataQuery, debounced 60 ms) merge in afterwards while
@@ -215,7 +225,7 @@ No .xcodeproj: Package.swift is the project. Don't add SwiftPM *resources* to ta
   UltimaCore/Abilities.swift. AskMode: `always` = one question per plan, `never` answers yes inside `Assistant.ask`'s callers; ScreenSafety's "never" list
   still applies. Dev flags: `--card-test FILE --card-picture FILE --reminder-test TEXT --ring-test --tall`; `-jarvisSpeak NO -jarvisAsk always`.
 - `Ultima` (app): AppDelegate wiring (no status item since 1.2; reopening the app shows Settings; Ultima's own actions
-  are AppCommands in the command bar), Preferences, Settings window (nine panes: General, Command Bar, Island,
+  are AppCommands in the command bar), Preferences, Settings window (ten panes: General, Look, Command Bar, Island,
   Controls, Jarvis, Fans, Auto-Quit, AI, Updates; FeaturePanes.swift, ControlsPane.swift), Onboarding (four steps).
 
 Data lives in `~/Library/Application Support/Ultima/` (usage.json, clipboard.json, snippets.json, commands.json,
