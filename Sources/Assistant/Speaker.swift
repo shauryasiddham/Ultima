@@ -10,6 +10,9 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     private var whenSpoken: (() -> Void)?
     var voiceID: String?
     var rate: Float = 0.52
+    /// Tests play for real, but silently.
+    var muted = false
+    var isPlaying: Bool { engine?.isRunning == true || synth.isSpeaking }
 
     func say(_ text: String) {
         stop()
@@ -84,6 +87,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
         var started = false
         let problem = ObjCSafety.catching {
             let player = voice.build(in: e, format: sound.format)
+            if muted { e.mainMixerNode.outputVolume = 0 }
             do { try e.start() } catch { return }
             player.scheduleBuffer(sound, completionCallbackType: .dataPlayedBack) { [weak self, weak e] _ in
                 DispatchQueue.main.async {

@@ -104,7 +104,7 @@ enum DevHooks {
         if let kind = value("--hud") {
             let k: IslandModel.HUD.Kind = ["brightness": .brightness, "keyboard": .keyboard, "mic": .mic][kind] ?? .volume
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { app.island.model.showHUD(k, value: 0.62, muted: k == .mic) }
-            delay += 0.2
+            delay += 0.9
         }
         if args.contains("--device-demo") {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
@@ -144,6 +144,7 @@ enum DevHooks {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                 app.jarvis.saveVoice("Put the kettle on and remind me to call the dentist at four thirty tomorrow afternoon. The weather in Singapore is thirty one degrees.", to: URL(fileURLWithPath: f)) {
                     FileHandle.standardError.write("voice: \($0)\n".data(using: .utf8)!)
+                    app.jarvis.testPlaying { FileHandle.standardError.write("voice: \($0)\n".data(using: .utf8)!) }
                 }
             }
             delay += 3

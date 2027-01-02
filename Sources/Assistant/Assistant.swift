@@ -160,6 +160,18 @@ public final class Assistant: ObservableObject {
     @Published public var metalVoice: Bool = UserDefaults.standard.object(forKey: MachineVoice.key) as? Bool ?? true {
         didSet { defaults.set(metalVoice, forKey: MachineVoice.key) }
     }
+    /// Plays silently: one reply cut short by the next, which then runs to its end.
+    public func testPlaying(_ log: @escaping (String) -> Void) {
+        speaker.muted = true
+        speaker.say("This one is interrupted before it can finish what it has to say.")
+        for (t, what) in [(1.0, "first"), (1.5, "stopped"), (2.5, "second"), (6.0, "after")] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + t) { [self] in
+                if what == "stopped" { speaker.stop() }
+                log("\(what): playing \(speaker.isPlaying)")
+                if what == "stopped" { speaker.say("It is done.") }
+            }
+        }
+    }
     public func saveVoice(_ text: String, to url: URL, done: @escaping (String) -> Void) { speaker.save(text, to: url, done: done) }
     public func previewVoice() { speaker.say(persona.sample(manner)) }
 
