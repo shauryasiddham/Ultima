@@ -47,6 +47,8 @@ let package = Package(
         .target(name: "Fans", dependencies: ["UltimaCore", "Sensors"], path: "Sources/Fans"),
         // Optional root helper that changes fan speed within Apple's limits (installed once with sudo).
         .executableTarget(name: "UltimaFanHelper", dependencies: ["Sensors"], path: "Sources/UltimaFanHelper"),
+        // Speaks with the natural voice (loads the engine that Settings downloads; runs only while it talks).
+        .executableTarget(name: "UltimaVoice", path: "Sources/UltimaVoice"),
         // Feature: auto-updates (Sparkle).
         .target(name: "Updates", dependencies: [.product(name: "Sparkle", package: "Sparkle")], path: "Sources/Updates"),
         // The app shell: menu bar item, settings, onboarding, wiring.

@@ -15,6 +15,7 @@ struct JarvisPane: View {
     let applyAccessibility: () -> Void
     let requestAccessibility: () -> Void
     @State private var voices: [(id: String, name: String)] = []
+    @ObservedObject private var natural = NaturalVoice.shared
     @State private var languages: [(id: String, name: String)] = []
     @State private var micOK = false
     @State private var axOK = false
@@ -206,6 +207,9 @@ struct JarvisPane: View {
                 Toggle("Speak replies", isOn: $jarvis.speakReplies)
                 Picker("Voice", selection: Binding(get: { jarvis.voiceID ?? "" }, set: { jarvis.voiceID = $0.isEmpty ? nil : $0 })) {
                     Text("Automatic (best installed)").tag("")
+                    if natural.state == .ready || jarvis.voiceID?.hasPrefix("natural.") == true {
+                        ForEach(NaturalVoice.choices) { Text($0.name).tag($0.id) }
+                    }
                     ForEach(voices, id: \.id) { Text($0.name).tag($0.id) }
                 }
                 .disabled(!jarvis.speakReplies)
@@ -214,9 +218,7 @@ struct JarvisPane: View {
                 }
                 Button("Preview Voice") { jarvis.previewVoice() }
                     .disabled(!jarvis.speakReplies)
-                FormNote(jarvis.persona == .ultron
-                    ? "The voices that come with macOS sound robotic. For a natural, deep American one, open System Settings › Accessibility › Spoken Content › System Voice › Manage Voices, and download Evan or Nathan (Enhanced) under English (US). Automatic then uses it by itself."
-                    : "For a more natural voice, download an Enhanced or Premium voice in System Settings › Accessibility › Spoken Content › System Voice › Manage Voices, then pick it here.")
+                naturalVoice
             }
 
             Section {
@@ -267,6 +269,25 @@ struct JarvisPane: View {
         case .never: return "\(Persona.current.name) does everything straight away, including sending messages, deleting, buying, running Terminal commands and shutting down. If he mishears you, or a web page misleads him, there's no chance to say no. He still never types passwords or touches Photos Taken. Press Esc or your talk key to stop him."
         case .risky: return "\(Persona.current.name) asks before sending, deleting, buying, submitting, Terminal commands and anything that can't be undone. Everything else happens straight away."
         case .always: return "\(Persona.current.name) asks once before each request that does something, and again before any risky step. Jobs inside an app are approved as a whole, not click by click. Questions and answers don't ask. No reply counts as no."
+        }
+    }
+
+    /// Getting, or letting go of, the natural voice.
+    @ViewBuilder private var naturalVoice: some View {
+        switch natural.state {
+        case .missing, .failed:
+            LabeledContent("Natural voice") { Button("Download (360 MB)") { natural.install() } }
+            if case .failed(let why) = natural.state { Text(why).foregroundStyle(Palette.warning) }
+            FormNote("Apple's voices sound robotic. This one sounds like a person and runs on your Mac, so nothing he says is sent anywhere.")
+        case .downloading(let p):
+            LabeledContent("Downloading the natural voice") {
+                HStack { ProgressView(value: p).frame(width: 140); Text("\(Int(p * 100))%").monospacedDigit(); Button("Stop") { natural.cancel() } }
+            }
+        case .unpacking:
+            LabeledContent("Natural voice") { HStack { ProgressView().controlSize(.small); Text("Setting up…") } }
+        case .ready:
+            LabeledContent("Natural voice") { HStack { Text("Installed"); Button("Remove") { natural.remove() } } }
+            FormNote("\(jarvis.persona == .ultron ? "Automatic uses Michael." : "Pick one of the natural voices above to use it.") It runs on your Mac, and only while \(Persona.current.name) talks, when it takes about 700 MB of memory.")
         }
     }
 

@@ -30,6 +30,7 @@ cp "$ICON_CACHE" "$APP/Contents/Resources/AppIcon.icns"
 # Optional root fan helper and its installer (the user installs it once with sudo).
 mkdir -p "$APP/Contents/Helpers"
 cp "$BIN_DIR/UltimaFanHelper" "$APP/Contents/Helpers/UltimaFanHelper"
+cp "$BIN_DIR/UltimaVoice" "$APP/Contents/Helpers/UltimaVoice"
 cp Support/card.html "$APP/Contents/Resources/card.html"
 cp Support/PixelFont.ttf Support/PixelFont-License.txt "$APP/Contents/Resources/"
 cp scripts/install-fan-helper.sh "$APP/Contents/Resources/install-fan-helper.sh"
@@ -53,6 +54,8 @@ for fw in "$APP"/Contents/Frameworks/*.framework; do
   [ -e "$fw" ] && sign "$fw"
 done
 sign --identifier io.github.shauryasiddham.ultima.fanhelper --options runtime "$APP/Contents/Helpers/UltimaFanHelper"
+# Without the hardened runtime, because it loads an engine signed by someone else.
+sign --identifier io.github.shauryasiddham.ultima.voice "$APP/Contents/Helpers/UltimaVoice"
 sign --identifier io.github.shauryasiddham.ultima "$APP"
 codesign -dvv "$APP" 2>&1 | grep -E "Authority|Signature=" || true
 echo "✓ Built $APP (v$VERSION, build $BUILD_NUMBER)"

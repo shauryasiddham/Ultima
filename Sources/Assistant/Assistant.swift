@@ -196,6 +196,7 @@ public final class Assistant: ObservableObject {
     public func startListening() {
         guard enabled, allowPrompts, !listening else { return }
         brain.getReady()
+        if speakReplies { speaker.getReady() }
         Shortcuts.warm()
         Vocabulary.refresh()
         speaker.stop()
@@ -335,6 +336,7 @@ public final class Assistant: ObservableObject {
         Haptics.tick()
         model.setAssistant(.init(phase: .typing))
         brain.getReady()
+        if speakReplies { speaker.getReady() }
     }
 
     private func closeTyping() {
@@ -791,6 +793,7 @@ public final class Assistant: ObservableObject {
     public func shutDown() {
         key.stop()
         listener.cancel()
+        VoiceProcess.shared.close()
         speaker.stop()
         stopWork()
         claude.cancelSignIn()

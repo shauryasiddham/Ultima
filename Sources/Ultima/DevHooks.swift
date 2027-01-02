@@ -31,6 +31,7 @@ import Assistant
 ///   --card-test FILE             show a card from a JSON file
 ///   --card-picture FILE          save the card on screen as a picture at the end of --wait (with --card-test or --assistant)
 ///   --ready                      with --assistant: start Claude 2.5 s before asking, as holding the talk key does
+///   --get-voice                    download the natural voice and quit
 ///   --motion-test DIR            film the real island opening, closing, popping up and answering; log stutters and typing focus
 ///   --voice-test FILE.caf        save what the assistant's voice sounds like, silently
 ///   --real                       with --snapshot: also save each window as the screen shows it
@@ -45,7 +46,7 @@ import Assistant
 enum DevHooks {
     static let args = ProcessInfo.processInfo.arguments
     static var isActive: Bool {
-        args.contains { $0.hasPrefix("--show-") || ["--snapshot", "--island-demo", "--expand-island", "--ask", "--fan-test", "--autoquit-test", "--hud", "--device-demo", "--cleaning-demo", "--island-page", "--assistant", "--assistant-demo", "--fullscreen-test", "--hud-fullscreen-test", "--page-test", "--mic-test", "--stress", "--screen-test", "--dictation-test", "--type-test", "--card-test", "--ring-test", "--reminder-test", "--voice-test", "--motion-test"].contains($0) }
+        args.contains { $0.hasPrefix("--show-") || ["--snapshot", "--island-demo", "--expand-island", "--ask", "--fan-test", "--autoquit-test", "--hud", "--device-demo", "--cleaning-demo", "--island-page", "--assistant", "--assistant-demo", "--fullscreen-test", "--hud-fullscreen-test", "--page-test", "--mic-test", "--stress", "--screen-test", "--dictation-test", "--type-test", "--card-test", "--ring-test", "--reminder-test", "--voice-test", "--motion-test", "--get-voice"].contains($0) }
     }
 
     static func value(_ flag: String) -> String? {
@@ -140,6 +141,13 @@ enum DevHooks {
                 DispatchQueue.main.asyncAfter(deadline: .now() + (spoken ? 1 : 0)) { app.jarvis.ask(q, spoken: spoken) }
             }
             delay += Double(value("--wait").flatMap(Double.init) ?? 8)
+        }
+        if args.contains("--get-voice") {   // downloads the natural voice, as the button in Settings does
+            NaturalVoice.shared.install()
+            Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
+                FileHandle.standardError.write("natural voice: \(NaturalVoice.shared.state)\n".data(using: .utf8)!)
+                switch NaturalVoice.shared.state { case .ready, .failed: NSApp.terminate(nil); default: break }
+            }
         }
         if let f = value("--voice-test") {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
