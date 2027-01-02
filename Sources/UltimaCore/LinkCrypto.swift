@@ -23,12 +23,12 @@ public struct LinkCrypto {
     public mutating func seal(_ d: Data) throws -> Data {
         let box = try AES.GCM.seal(d, using: mine, nonce: nonce(sent))
         sent += 1
-        return box.ciphertext + box.tag
+        return Data(box.ciphertext) + Data(box.tag)   // plain copies, so counting starts at 0
     }
 
     public mutating func open(_ d: Data) throws -> Data {
         guard d.count >= 16 else { throw CocoaError(.coderInvalidValue) }
-        let out = try AES.GCM.open(.init(nonce: nonce(got), ciphertext: d.dropLast(16), tag: d.suffix(16)), using: theirs)
+        let out = try AES.GCM.open(.init(nonce: nonce(got), ciphertext: Data(d.dropLast(16)), tag: Data(d.suffix(16))), using: theirs)
         got += 1
         return out
     }
