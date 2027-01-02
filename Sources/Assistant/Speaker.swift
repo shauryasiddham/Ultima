@@ -109,14 +109,14 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
             var said = "failed"
             let problem = ObjCSafety.catching {
                 do {
-                    try e.enableManualRenderingMode(.offline, format: sound.format, maximumFrameCount: 4096)
+                    try e.enableManualRenderingMode(.offline, format: MachineVoice.full, maximumFrameCount: 4096)
                     let player = MachineVoice(for: u.voice).build(in: e, format: sound.format)
                     try e.start()
                     player.scheduleBuffer(sound, completionHandler: nil)
                     player.play()
-                    let file = try AVAudioFile(forWriting: url, settings: sound.format.settings)
-                    guard let b = AVAudioPCMBuffer(pcmFormat: sound.format, frameCapacity: 4096) else { return }
-                    while e.manualRenderingSampleTime < AVAudioFramePosition(sound.frameLength) {
+                    let file = try AVAudioFile(forWriting: url, settings: MachineVoice.full.settings)
+                    guard let b = AVAudioPCMBuffer(pcmFormat: MachineVoice.full, frameCapacity: 4096) else { return }
+                    while e.manualRenderingSampleTime < AVAudioFramePosition(Double(sound.frameLength) * 44100 / sound.format.sampleRate) {
                         guard try e.renderOffline(4096, to: b) == .success else { break }
                         try file.write(from: b)
                     }
@@ -159,6 +159,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
 /// What turns an Apple voice into Ultron: lower, more chest, and a very short echo that rings like metal.
 struct MachineVoice {
     static let key = "ultronMetal"
+    static let full = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 2)!
     static var isOn: Bool { Persona.current == .ultron }
     private let cents: Float
     private let metal: Bool
@@ -176,16 +177,20 @@ struct MachineVoice {
         pitch.pitch = cents
         eq.bands[0].filterType = .lowShelf; eq.bands[0].frequency = 160; eq.bands[0].gain = 4; eq.bands[0].bypass = false
         eq.bands[1].filterType = .parametric; eq.bands[1].frequency = 2600; eq.bands[1].bandwidth = 1.2; eq.bands[1].gain = 2.5; eq.bands[1].bypass = false
-        var chain: [AVAudioNode] = [player, pitch, eq]
+        // The effects refuse the voices' own low sample rates, so a mixer converts first.
+        let full = Self.full
+        let convert = AVAudioMixerNode()
+        var chain: [AVAudioNode] = [convert, pitch, eq]
         if metal {
             let ring = AVAudioUnitDelay(), room = AVAudioUnitReverb()
             ring.delayTime = 0.009; ring.feedback = 32; ring.lowPassCutoff = 9000; ring.wetDryMix = 26
             room.loadFactoryPreset(.smallRoom); room.wetDryMix = 9
             chain += [ring, room]
         }
-        chain.forEach { e.attach($0) }
-        for (a, b) in zip(chain, chain.dropFirst()) { e.connect(a, to: b, format: format) }
-        e.connect(chain[chain.count - 1], to: e.mainMixerNode, format: format)
+        ([player] + chain).forEach { e.attach($0) }
+        e.connect(player, to: convert, format: format)
+        for (a, b) in zip(chain, chain.dropFirst()) { e.connect(a, to: b, format: full) }
+        e.connect(chain[chain.count - 1], to: e.mainMixerNode, format: full)
         return player
     }
 }
