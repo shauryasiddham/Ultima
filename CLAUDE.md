@@ -79,6 +79,9 @@ only ever ask them to copy-paste a command or click something specific.
       bar). (1) IslandBackground picked a different view open and closed, so SwiftUI cross-faded instead of growing the shape: every layer must always be there and only fade.
       (2) `Group {…}.frame().clipShape()` applies to each child, so leaving pages hung below the island: use a ZStack. (3) Fancy slowed down snappy motion (`Motion.islandMayLinger`).
       (4) Speaker held up the main thread ~180 ms per answer: it runs on its own queue now and keeps the best voice. (5) The command bar lost the cursor after a look change.
+      (6) The worst: RunningLight repainted an AngularGradient 24×/s on the processor (40% CPU, ~90% of the main thread with the island open). Now `ColorWheel` (CAGradientLayer turned by
+      Core Animation, masked). (7) Waveform's repeatForever never stopped, even paused (~9% CPU, in every version so far): Core Animation too. Fancy is now 0.05% closed, 1.8% open.
+      Rule: anything that moves forever is a CALayer animation, not TimelineView/repeatForever; measure with `ps -o time=` over 20 s, and with music paused AND playing.
 - [x] 3.0.1 (published) Ultron's voice: user found 3.0.0 "way too deep and way too robotic", wants natural and understated. Now Reed (or a downloaded en-US man's voice), −70/−120 cents,
       faint metal. They asked to use Marvel Rivals' Ultron recordings: declined (a real actor's voice; never clone or ship it). Candidate for a natural voice: Kokoro (Apache 2.0, local)
       through sherpa-onnx v2.0.4; auto mode blocked running the downloaded engine, so it needs the user's yes first. Downloads wait in /tmp/ultvoice on the Mac.
