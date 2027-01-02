@@ -314,37 +314,30 @@ enum DevHooks {
         var presses = 0
         PressProbe.seen = { presses += 1 }
 
-        func buttons(in window: NSWindow) async -> [(String, CGRect)] {
-            let pid = getpid(), title = window.title, frame = window.frame, top = NSScreen.screens[0].frame.maxY
-            return await Task.detached { () -> [(String, CGRect)] in
-                func get(_ e: AXUIElement, _ k: String) -> AnyObject? { var v: AnyObject?; AXUIElementCopyAttributeValue(e, k as CFString, &v); return v }
-                func box(_ e: AXUIElement) -> CGRect {
-                    var p = CGPoint.zero, s = CGSize.zero
-                    if let v = get(e, kAXPositionAttribute) { AXValueGetValue(v as! AXValue, .cgPoint, &p) }
-                    if let v = get(e, kAXSizeAttribute) { AXValueGetValue(v as! AXValue, .cgSize, &s) }
-                    return CGRect(origin: p, size: s)
+        func buttons(in window: NSWindow) -> [(String, CGRect)] {
+            var found: [(String, CGRect)] = [], roles: [String: Int] = [:]
+            func walk(_ e: Any, _ depth: Int) {
+                guard let o = e as? NSObject, depth < 60 else { return }
+                func get(_ name: String) -> Any? { o.responds(to: NSSelectorFromString(name)) ? o.value(forKey: name) : nil }
+                let role = (get("accessibilityRole") as? String) ?? "-"
+                roles[role, default: 0] += 1
+                if role == "AXButton", let b = (get("accessibilityFrame") as? NSValue)?.rectValue {
+                    let name = ["accessibilityLabel", "accessibilityTitle", "accessibilityHelp"].compactMap { get($0) as? String }.first { !$0.isEmpty } ?? "?"
+                    found.append((name, b.offsetBy(dx: -window.frame.minX, dy: -window.frame.minY)))
+                    return
                 }
-                var found: [(String, CGRect)] = []
-                func walk(_ e: AXUIElement, _ depth: Int) {
-                    if (get(e, kAXRoleAttribute) as? String) == kAXButtonRole {
-                        let b = box(e)
-                        let name = [kAXDescriptionAttribute, kAXTitleAttribute, kAXHelpAttribute].compactMap { get(e, $0) as? String }.first { !$0.isEmpty } ?? "?"
-                        found.append((name, CGRect(x: b.minX - frame.minX, y: top - b.maxY - frame.minY, width: b.width, height: b.height)))
-                        return
-                    }
-                    if depth < 40 { for c in get(e, kAXChildrenAttribute) as? [AXUIElement] ?? [] { walk(c, depth + 1) } }
-                }
-                let me = AXUIElementCreateApplication(pid)
-                for w in get(me, kAXWindowsAttribute) as? [AXUIElement] ?? [] where (get(w, kAXTitleAttribute) as? String ?? "") == title && abs(box(w).width - frame.width) < 2 { walk(w, 0) }
-                return found
-            }.value
+                for c in get("accessibilityChildren") as? [Any] ?? [] { walk(c, depth + 1) }
+            }
+            if let v = window.contentView?.superview ?? window.contentView { walk(v, 0) }
+            log("   (\(roles.map { "\($0.key) \($0.value)" }.sorted().joined(separator: ", ")))")
+            return found
         }
         func mouse(_ type: NSEvent.EventType, _ p: NSPoint, _ w: NSWindow) {
             if let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
                                           context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1) { NSApp.postEvent(e, atStart: false) }
         }
         func check(_ name: String, _ w: NSWindow) async {
-            let all = await buttons(in: w)
+            let all = buttons(in: w)
             log("== \(name): \(all.count) buttons")
             for (title, b) in all where b.width > 4 && b.height > 4 {
                 let spots = [("centre", b.midX, b.midY), ("top left", b.minX + 3, b.maxY - 3), ("top right", b.maxX - 3, b.maxY - 3),
@@ -365,7 +358,14 @@ enum DevHooks {
         }
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(1.5))
-            log("may read buttons: \(AXIsProcessTrusted())")
+            // SwiftUI only describes its buttons once something asks for them, as VoiceOver would.
+            let me = getpid()
+            _ = await Task.detached { () -> Int in
+                let e = AXUIElementCreateApplication(me)
+                AXUIElementSetAttributeValue(e, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
+                var v: AnyObject?
+                return Int(AXUIElementCopyAttributeValue(e, kAXWindowsAttribute as CFString, &v).rawValue)
+            }.value
             app.island.open()
             app.island.model.startTimer(seconds: 299, label: "Tea")
             try? await Task.sleep(for: .seconds(6))   // the timer's own pop-up goes first
