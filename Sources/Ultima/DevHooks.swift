@@ -47,7 +47,7 @@ import Assistant
 enum DevHooks {
     static let args = ProcessInfo.processInfo.arguments
     static var isActive: Bool {
-        args.contains { $0.hasPrefix("--show-") || ["--snapshot", "--island-demo", "--expand-island", "--ask", "--fan-test", "--autoquit-test", "--hud", "--device-demo", "--cleaning-demo", "--island-page", "--assistant", "--assistant-demo", "--fullscreen-test", "--hud-fullscreen-test", "--page-test", "--mic-test", "--stress", "--screen-test", "--dictation-test", "--type-test", "--card-test", "--ring-test", "--reminder-test", "--voice-test", "--motion-test", "--get-voice", "--click-test"].contains($0) }
+        args.contains { $0.hasPrefix("--show-") || ["--snapshot", "--island-demo", "--expand-island", "--ask", "--fan-test", "--autoquit-test", "--hud", "--device-demo", "--cleaning-demo", "--island-page", "--assistant", "--assistant-demo", "--fullscreen-test", "--hud-fullscreen-test", "--page-test", "--mic-test", "--stress", "--screen-test", "--dictation-test", "--type-test", "--card-test", "--ring-test", "--reminder-test", "--voice-test", "--motion-test", "--get-voice", "--click-test", "--phone-link"].contains($0) }
     }
 
     static func value(_ flag: String) -> String? {
@@ -211,6 +211,10 @@ enum DevHooks {
         if args.contains("--fullscreen-test") { fullScreenTest(app) }
         if let dir = value("--hud-fullscreen-test") { hudFullScreenTest(app, dir: dir) }
         if let dir = value("--page-test") { pageTest(app, dir: dir) }
+        if let f = value("--phone-link") {   // the link for an emulator or a phone on a cable, without scanning
+            PhoneLink.shared.start()
+            try? PhoneLink.shared.link(hosts: ["10.0.2.2", "127.0.0.1"])?.write(toFile: f, atomically: true, encoding: .utf8)
+        }
         if args.contains("--click-test") { clickTest(app) }
         if let dir = value("--motion-test") { motionTest(app, dir: dir) }
         if let rounds = value("--stress").flatMap(Int.init) { stressTest(app, rounds: rounds) }

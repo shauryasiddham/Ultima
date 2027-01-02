@@ -106,6 +106,8 @@ struct JarvisPane: View {
                 FormNote("Automatic uses US English for any kind of English, because Apple's US version made the fewest mistakes in tests, also with other accents. If \(Persona.current.name) still mishears you, try the one closest to how you speak. He also listens out for the names of your apps, and your contacts if Ultima may see them. Bluetooth microphones sound like a phone call, so the Mac's own usually hears you better.")
             }
 
+            PhoneSection()
+
             Section("Permissions") {
                 status("Microphone and speech recognition", ok: micOK,
                        button: "Allow…") { jarvis.requestAccess { ok in micOK = ok } }
@@ -360,5 +362,41 @@ struct LogoPreview: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(Rectangle())
             .onHover { hovering = $0 }
+    }
+}
+
+/// Settings › Ultron › Phone: switching the link on and showing the code the phone scans.
+private struct PhoneSection: View {
+    @ObservedObject private var link = PhoneLink.shared
+    @State private var showing = false
+    @State private var forgetting = false
+
+    var body: some View {
+        Section {
+            Toggle("Let my phone use this Mac's Claude", isOn: Binding(get: { link.on }, set: { link.set($0); if !$0 { showing = false } }))
+            if let p = link.problem { FormNote(p) }
+            if link.on {
+                if let d = link.lastSeen { LabeledContent("Last used", value: d.formatted(date: .abbreviated, time: .shortened)) }
+                if showing, let image = link.code() {
+                    HStack {
+                        Spacer()
+                        Image(nsImage: image).interpolation(.none).resizable().frame(width: 230, height: 230).padding(12).background(Color.white)
+                        Spacer()
+                    }
+                    FormNote("In the \(Persona.current.name) app on your phone, tap “Scan the code”. Don't share this code: whoever has it can use your Claude.")
+                }
+                HStack {
+                    Button(showing ? "Hide Code" : "Show Code") { showing.toggle() }
+                    Button("Unlink Phones…") { forgetting = true }
+                }
+            }
+        } header: {
+            Text("Phone")
+        } footer: {
+            FormNote("Your phone must be on the same Wi-Fi, and this Mac awake. What you ask, and what's on your phone's screen during a request, goes through this Mac to Claude, encrypted on the way. The phone can't open, see or control anything on the Mac.")
+        }
+        .confirmationDialog("Unlink your phones?", isPresented: $forgetting) {
+            Button("Unlink", role: .destructive) { link.forgetPhones(); showing = false }
+        } message: { Text("They'll need to scan a new code.") }
     }
 }

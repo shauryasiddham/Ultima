@@ -129,6 +129,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controls.shutDown()
         keyTap?.stop()
         jarvis?.shutDown()
+        PhoneLink.shared.stop()
     }
 
     /// Opening Ultima again (from Applications or Spotlight) shows Settings, since there's no menu bar icon.
@@ -173,7 +174,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             controls.setKeyTapActive(false)
         }
         if quitOnClose.enabled { quitOnClose.start() } else { quitOnClose.stop() }
-        if !DevHooks.isActive { jarvis.start() }
+        if !DevHooks.isActive { jarvis.start(); PhoneLink.shared.startIfWanted() }
 
         guard wanted, !AXIsProcessTrusted() else { return }
         let asked = UserDefaults.standard.bool(forKey: "askedAccessibilityForControls")

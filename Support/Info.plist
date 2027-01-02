@@ -30,6 +30,8 @@
 	<key>NSMicrophoneUsageDescription</key><string>Jarvis listens only while you hold your talk key, to hear what you ask.</string>
 	<key>NSSpeechRecognitionUsageDescription</key><string>Jarvis turns what you say into text on this Mac, so it can do what you ask.</string>
 	<key>NSCameraUsageDescription</key><string>Ultima's Mirror shows your camera in the Dynamic Island. Video stays on this Mac and stops when the island closes.</string>
+	<key>NSLocalNetworkUsageDescription</key><string>Your phone finds this Mac over your Wi-Fi when you switch on the phone link.</string>
+	<key>NSBonjourServices</key><array><string>_ultron._tcp</string></array>
 	<key>NSCalendarsFullAccessUsageDescription</key><string>Ultima shows your next event in the Dynamic Island.</string>
 </dict>
 </plist>
