@@ -311,7 +311,7 @@ enum DevHooks {
         FileManager.default.createFile(atPath: out, contents: nil)
         let file = FileHandle(forWritingAtPath: out)
         func log(_ s: String) { file?.write((s + "\n").data(using: .utf8)!) }
-        var presses = 0
+        var presses = 0, places: [(String, String, NSPoint)] = []
         PressProbe.seen = { presses += 1 }
 
         @MainActor func buttons(in window: NSWindow) -> [(String, CGRect)] {
@@ -328,6 +328,7 @@ enum DevHooks {
                     if role != "AXButton" || String(describing: type(of: o)).hasPrefix("NS") {
                         let p = NSPoint(x: b.midX - window.frame.minX, y: b.midY - window.frame.minY)
                         let hit = window.contentView?.superview?.hitTest(p)
+                        places.append((role, name, p))
                         if !(hit is NSControl) { log("?    \(role) \(name) \(Int(b.width))x\(Int(b.height)) at \(Int(p.x)),\(Int(p.y)): hits \(hit.map { String(describing: type(of: $0)) } ?? "nothing") (is \(type(of: o)))") } else { native += 1 }
                         return
                     }
@@ -346,6 +347,7 @@ enum DevHooks {
         }
         @MainActor func check(_ name: String, _ w: NSWindow) async {
             let all = buttons(in: w)
+            for b in all { places.append(("AXButton", b.0, NSPoint(x: b.1.midX, y: b.1.midY))) }
             log("== \(name): \(all.count) buttons")
             for (title, b) in all where b.width > 4 && b.height > 4 {
                 let spots = [("centre", b.midX, b.midY), ("top left", b.minX + 3, b.maxY - 3), ("top right", b.maxX - 3, b.maxY - 3),
@@ -391,7 +393,40 @@ enum DevHooks {
             for pane in SettingsView.Pane.allCases {
                 NotificationCenter.default.post(name: SettingsView.goTo, object: pane)
                 try? await Task.sleep(for: .seconds(0.9))
-                if let w = NSApp.windows.first(where: { $0.isVisible && $0.styleMask.contains(.titled) }) { await check("Settings \(pane.title)", w) }
+                guard let w = NSApp.windows.first(where: { $0.isVisible && $0.styleMask.contains(.titled) }) else { continue }
+                places = []
+                await check("Settings \(pane.title)", w)
+                func click(_ p: NSPoint) async {
+                    mouse(.leftMouseDown, p, w); try? await Task.sleep(for: .milliseconds(40)); mouse(.leftMouseUp, p, w)
+                    try? await Task.sleep(for: .milliseconds(500))
+                }
+                if pane == .island {   // really switch every widget and its size, then put your layout back
+                    let a = app.island.appearance, mine = a.layout
+                    for (role, name, p) in places where (role == "AXCheckBox" && mine.contains { $0.kind.title == name }) || name == "Small" || name == "Wide" {
+                        let before = a.layout.map { "\($0.kind) \($0.enabled) \($0.wide)" }
+                        await click(p)
+                        let changed = before != a.layout.map { "\($0.kind) \($0.enabled) \($0.wide)" }
+                        log("real click \(name) at \(Int(p.y)): \(changed ? "works" : "no change")")
+                        a.layout = mine
+                        try? await Task.sleep(for: .milliseconds(300))
+                    }
+                }
+                if pane == .ai {
+                    let mine = app.ai.preferred
+                    for (role, name, p) in places where role == "AXRadioButton" { await click(p); log("real click \(name): now \(app.ai.preferred)") }
+                    app.ai.preferred = mine
+                }
+                if pane == .general, let p = places.first(where: { $0.1 == "Show Welcome Tour" })?.2 {
+                    let n = NSApp.windows.filter(\.isVisible).count
+                    await click(p)
+                    log("real click Show Welcome Tour: \(NSApp.windows.filter(\.isVisible).count > n ? "opens" : "nothing")")
+                    NSApp.windows.first { $0.isVisible && $0.title.contains("Welcome") }?.orderOut(nil)
+                }
+                if pane == .updates || pane == .jarvis || pane == .general {
+                    for (_, name, p) in places where ["Show Welcome Tour", "Check Now", "Preview Voice", "Clear Memory…"].contains(name) {
+                        log("\(name) has \(w.contentView?.superview?.hitTest(p).map { String(describing: type(of: $0)) } ?? "nothing") on top")
+                    }
+                }
             }
             // Real clicks down the menu: does each one open its page?
             if let w = NSApp.windows.first(where: { $0.isVisible && $0.styleMask.contains(.titled) }) {
@@ -407,6 +442,11 @@ enum DevHooks {
                         for c in get("accessibilityChildren") as? [Any] ?? [] { find(c, depth + 1) }
                     }
                     if let v = w.contentView { find(v, 0) }
+                    // The Original look's menu is one of Apple's lists.
+                    func list(_ v: NSView) -> NSTableView? { (v as? NSTableView) ?? v.subviews.lazy.compactMap(list).first }
+                    if spot == nil, let t = w.contentView.flatMap(list), let i = SettingsView.Pane.allCases.firstIndex(of: pane), i < t.numberOfRows {
+                        spot = w.convertToScreen(t.convert(t.rect(ofRow: i), to: nil))
+                    }
                     guard let b = spot else { log("menu \(pane.title): not found"); continue }
                     let p = NSPoint(x: b.midX - w.frame.minX, y: b.midY - w.frame.minY)
                     mouse(.leftMouseDown, p, w); try? await Task.sleep(for: .milliseconds(40)); mouse(.leftMouseUp, p, w)

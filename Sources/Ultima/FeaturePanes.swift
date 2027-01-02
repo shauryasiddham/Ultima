@@ -242,7 +242,8 @@ struct WidgetRow: View {
                 Button { withAnimation(Motion.snappy) { appearance.moveWidget(slot.kind, by: 1) } } label: { Glyph("chevron.down") }
                     .disabled(index == appearance.layout.count - 1)
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(BoxButtonStyle(least: 24))
+            .foregroundStyle(Palette.textSecondary)
         }
         .opacity(slot.enabled ? 1 : 0.55)
     }
@@ -541,7 +542,7 @@ struct AutoQuitPane: View {
                             Text(Self.appName(id))
                             Spacer()
                             Button { quitOnClose.removeException(id) } label: { Glyph("minus.circle.fill") }
-                                .buttonStyle(.borderless).foregroundStyle(Palette.textTertiary)
+                                .buttonStyle(BoxButtonStyle(least: 24)).foregroundStyle(Palette.textTertiary)
                                 .help("Remove from exceptions")
                         }
                     }

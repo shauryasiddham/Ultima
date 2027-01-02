@@ -192,7 +192,7 @@ struct JarvisPane: View {
                         Spacer()
                         if !r.schedule.every.isEmpty { Button(r.paused ? "Resume" : "Pause") { reminders.setPaused(r.id, !r.paused) } }
                         Button { reminders.remove(r.id) } label: { Glyph("minus.circle.fill") }
-                            .buttonStyle(.borderless)
+                            .buttonStyle(BoxButtonStyle(least: 24)).foregroundStyle(Palette.textSecondary)
                             .foregroundStyle(.red)
                             .accessibilityLabel("Delete")
                     }
@@ -234,7 +234,7 @@ struct JarvisPane: View {
                         Text(fact)
                         Spacer()
                         Button { memory.forget(fact) } label: { Glyph("minus.circle.fill") }
-                            .buttonStyle(.borderless)
+                            .buttonStyle(BoxButtonStyle(least: 24)).foregroundStyle(Palette.textSecondary)
                             .foregroundStyle(.red)
                     }
                 }
@@ -246,7 +246,7 @@ struct JarvisPane: View {
                         }
                         Spacer()
                         Button { memory.unlearn(s.name) } label: { Glyph("minus.circle.fill") }
-                            .buttonStyle(.borderless)
+                            .buttonStyle(BoxButtonStyle(least: 24)).foregroundStyle(Palette.textSecondary)
                             .foregroundStyle(.red)
                             .accessibilityLabel("Forget")
                     }

@@ -122,12 +122,13 @@ public extension View {
 /// does), and it dims while pressed. `least` gives small symbols a comfortable target.
 public struct BoxButtonStyle: ButtonStyle {
     let least: CGFloat
+    @Environment(\.isEnabled) private var enabled
     public init(least: CGFloat = 0) { self.least = least }
     public func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .frame(minWidth: least, minHeight: least)
             .contentShape(Rectangle())
-            .opacity(configuration.isPressed ? 0.65 : 1)
+            .opacity(!enabled ? 0.3 : configuration.isPressed ? 0.65 : 1)
             .reportsPress(configuration.isPressed)
     }
 }

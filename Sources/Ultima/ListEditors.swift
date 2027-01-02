@@ -173,7 +173,7 @@ struct EditableRow: View {
                     .foregroundStyle(warning ? Palette.warning : Palette.textTertiary)
             }
             Spacer()
-            Button("Edit", action: edit).buttonStyle(.borderless)
+            Button("Edit", action: edit).buttonStyle(BoxButtonStyle(least: 24)).foregroundStyle(Palette.accent)
             Button(action: remove) {
                 Glyph("minus.circle.fill").foregroundStyle(Palette.textTertiary)
             }
