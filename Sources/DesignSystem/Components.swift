@@ -190,9 +190,3 @@ public struct SymbolTile: View {
             )
     }
 }
-
-/// TEMPORARY: today's behaviour with the probe.
-public struct OldPlain: ButtonStyle {
-    public init() {}
-    public func makeBody(configuration: Configuration) -> some View { configuration.label.reportsPress(configuration.isPressed) }
-}

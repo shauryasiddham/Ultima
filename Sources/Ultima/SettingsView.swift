@@ -60,56 +60,67 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        NavigationSplitView {
-            Group {
-                if appearance.look == .classic {
-                    List(Pane.allCases, selection: $pane) { label($0).tag($0) }
-                } else {
-                    // macOS always colours a list's selection itself, so the other looks bring their own.
-                    ScrollView {
-                        VStack(spacing: Space.xxs) { ForEach(Pane.allCases) { row($0) } }
-                            .padding(Space.s + 2)
+        Group {
+            if appearance.look == .classic {
+                NavigationSplitView {
+                    List(Pane.allCases, selection: $pane) { label($0).tag($0) }.navigationSplitViewColumnWidth(180)
+                } detail: {
+                    detail.navigationTitle((pane ?? .general).title)
+                }
+            } else {
+                // Our own two columns. Inside a split view, macOS laid its title bar over the first rows of a menu that isn't a
+                // List: "General" and half of "Look" couldn't be clicked.
+                HStack(spacing: 0) {
+                    VStack(spacing: Space.xxs) { ForEach(Pane.allCases) { row($0) }; Spacer(minLength: 0) }
+                        .padding(Space.s + 2)
+                        .padding(.top, Space.s)
+                        .frame(width: 190)
+                        .background { Color.black.opacity(appearance.look.isDark ? 0.25 : 0.04).ignoresSafeArea() }
+                    Rectangle().fill(Palette.hairline).frame(width: 1).ignoresSafeArea()
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text((pane ?? .general).title).uiFont(20, .bold).padding(.horizontal, 20).padding(.top, Space.s).padding(.bottom, Space.xs)
+                        detail
                     }
-                    .background { WindowBackdrop().overlay(Color.black.opacity(appearance.look.isDark ? 0.25 : 0.04)).ignoresSafeArea() }
                 }
             }
-            .navigationSplitViewColumnWidth(180)
-        } detail: {
-            Group {
-                switch pane ?? .general {
-                case .general: GeneralPane(applyHotKey: { app.applyHotKey() }, showOnboarding: { app.showOnboarding() })
-                case .look: LookPane(appearance: appearance)
-                case .commandBar: CommandBarPane(engine: app.commandBar.engine, clipboard: app.clipboard,
-                                                 snippets: app.snippets, commands: app.customCommands)
-                case .island: IslandPane(island: app.island)
-                case .controls: ControlsPane(controls: app.island.controls, applyAccessibility: { app.applyAccessibilityFeatures() },
-                                             requestAccessibility: { app.requestAccessibility() },
-                                             previewDevice: { app.island.previewDeviceAlert() })
-                case .jarvis: JarvisPane(jarvis: app.jarvis, appearance: app.island.appearance, applyAccessibility: { app.applyAccessibilityFeatures() },
-                                         requestAccessibility: { app.requestAccessibility() })
-                case .fans: FansPane(fans: app.fans)
-                case .autoQuit: AutoQuitPane(manager: app.autoQuit, quitOnClose: app.quitOnClose) {
-                    app.applyAccessibilityFeatures()
-                    if app.quitOnClose.enabled && !AXIsProcessTrusted() { app.requestAccessibility() }
-                }
-                case .ai: AIPane(ai: app.ai)
-                case .updates: UpdatesPane(updates: app.updates)
-                }
-            }
-            .formStyle(.grouped)
-            .scrollContentBackground(appearance.look == .classic ? .automatic : .hidden)
-            .id("\(pane?.rawValue ?? "") \(appearance.look.rawValue) \(jarvis.persona.rawValue)")
-            .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 8)), removal: .opacity))
-            .animation(Motion.adaptive(.easeOut(duration: 0.2)), value: pane)
-            .navigationTitle((pane ?? .general).title)
-            .toolbarBackground(appearance.look == .classic ? .automatic : .hidden, for: .windowToolbar)
         }
+        .background(WindowChrome(plain: appearance.look != .classic, title: (pane ?? .general).title))
         .onReceive(NotificationCenter.default.publisher(for: Self.goTo)) { if let p = $0.object as? Pane { pane = p } }
         .uiFont(13)
         .foregroundStyle(Palette.textPrimary)
         .tint(Palette.accent)
         .background(WindowBackdrop().ignoresSafeArea())
         .frame(minWidth: 740, minHeight: 540)
+    }
+
+    private var detail: some View {
+        Group {
+            switch pane ?? .general {
+            case .general: GeneralPane(applyHotKey: { app.applyHotKey() }, showOnboarding: { app.showOnboarding() })
+            case .look: LookPane(appearance: appearance)
+            case .commandBar: CommandBarPane(engine: app.commandBar.engine, clipboard: app.clipboard,
+                                             snippets: app.snippets, commands: app.customCommands)
+            case .island: IslandPane(island: app.island)
+            case .controls: ControlsPane(controls: app.island.controls, applyAccessibility: { app.applyAccessibilityFeatures() },
+                                         requestAccessibility: { app.requestAccessibility() },
+                                         previewDevice: { app.island.previewDeviceAlert() })
+            case .jarvis: JarvisPane(jarvis: app.jarvis, appearance: app.island.appearance, applyAccessibility: { app.applyAccessibilityFeatures() },
+                                     requestAccessibility: { app.requestAccessibility() })
+            case .fans: FansPane(fans: app.fans)
+            case .autoQuit: AutoQuitPane(manager: app.autoQuit, quitOnClose: app.quitOnClose) {
+                app.applyAccessibilityFeatures()
+                if app.quitOnClose.enabled && !AXIsProcessTrusted() { app.requestAccessibility() }
+            }
+            case .ai: AIPane(ai: app.ai)
+            case .updates: UpdatesPane(updates: app.updates)
+            }
+        }
+        .formStyle(.grouped)
+        .scrollContentBackground(appearance.look == .classic ? .automatic : .hidden)
+        .id("\(pane?.rawValue ?? "") \(appearance.look.rawValue) \(jarvis.persona.rawValue)")
+        .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 8)), removal: .opacity))
+        .animation(Motion.adaptive(.easeOut(duration: 0.2)), value: pane)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func label(_ p: Pane) -> some View {
@@ -129,8 +140,32 @@ struct SettingsView: View {
             .background { if chosen { Box(8).fill(Palette.accent.opacity(0.2)).overlay(Box(8).strokeBorder(Palette.accent.opacity(0.7), lineWidth: appearance.look == .pixel ? 2 : 1)) } }
             .contentShape(Rectangle())
         }
-        .buttonStyle(OldPlain())
+        .buttonStyle(BoxButtonStyle())
         .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+}
+
+/// Gives the window a bare title bar (our own looks draw the title themselves) or the usual one.
+private struct WindowChrome: NSViewRepresentable {
+    let plain: Bool
+    let title: String
+
+    final class Anchor: NSView {
+        var apply: (NSWindow) -> Void = { _ in }
+        override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); window.map(apply) }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+    func makeNSView(context: Context) -> Anchor { Anchor() }
+    func updateNSView(_ v: Anchor, context: Context) {
+        let plain = plain, title = title
+        v.apply = { w in
+            w.title = title
+            w.titlebarAppearsTransparent = plain
+            w.titleVisibility = plain ? .hidden : .visible
+            if plain, w.toolbar != nil { w.toolbar = nil }
+        }
+        // After SwiftUI has finished with the window itself.
+        DispatchQueue.main.async { [weak v] in if let v { v.window.map(v.apply) } }
     }
 }
 
@@ -198,7 +233,7 @@ struct CommandBarPane: View {
                             engine.usage.update { $0.removeAlias(entry.alias) }
                             reload()
                         } label: { Glyph("minus.circle.fill").foregroundStyle(Palette.textTertiary) }
-                        .buttonStyle(OldPlain())
+                        .buttonStyle(BoxButtonStyle(least: 24))
                     }
                 }
                 HStack {

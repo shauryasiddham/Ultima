@@ -46,7 +46,7 @@ struct LookPane: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(OldPlain())
+        .buttonStyle(BoxButtonStyle())
         .accessibilityLabel(look.title)
         .accessibilityAddTraits(chosen ? .isSelected : [])
     }
@@ -57,7 +57,7 @@ struct ThemeColors: View {
     @ObservedObject var appearance: IslandAppearance
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 2) {
             ForEach(IslandAppearance.presets) { preset in
                 Button { appearance.apply(preset) } label: {
                     Dot()
@@ -65,12 +65,13 @@ struct ThemeColors: View {
                         .frame(width: 22, height: 22)
                         .overlay(Dot().strokeBorder(Color.primary.opacity(appearance.isSelected(preset) ? 0.9 : 0), lineWidth: 2).padding(-3))
                 }
-                .buttonStyle(OldPlain())
+                .buttonStyle(BoxButtonStyle(least: 28))
                 .help(preset.name)
                 .accessibilityLabel(preset.name)
             }
-            Divider().frame(height: 18)
+            Divider().frame(height: 18).padding(.horizontal, 6)
             ColorPicker("Start color", selection: appearance.startBinding, supportsOpacity: false).labelsHidden()
+            Spacer().frame(width: 6)
             ColorPicker("End color", selection: appearance.endBinding, supportsOpacity: false).labelsHidden()
         }
     }
@@ -191,7 +192,7 @@ struct PersonaPicker: View {
                     .overlay(Box(Radius.medium).strokeBorder(chosen ? Palette.accent : .clear, lineWidth: 2))
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(OldPlain())
+                .buttonStyle(BoxButtonStyle())
                 .accessibilityAddTraits(chosen ? .isSelected : [])
             }
         }

@@ -205,6 +205,9 @@ struct JarvisPane: View {
 
             Section("Voice") {
                 Toggle("Speak replies", isOn: $jarvis.speakReplies)
+                Picker("Speak", selection: $jarvis.spokenPart) { ForEach(SpokenPart.allCases, id: \.self) { Text($0.title).tag($0) } }
+                    .disabled(!jarvis.speakReplies)
+                FormNote(partNote)
                 Picker("Voice", selection: Binding(get: { jarvis.voiceID ?? "" }, set: { jarvis.voiceID = $0.isEmpty ? nil : $0 })) {
                     Text("Automatic (best installed)").tag("")
                     if natural.state == .ready || jarvis.voiceID?.hasPrefix("natural.") == true {
@@ -291,6 +294,14 @@ struct JarvisPane: View {
         }
     }
 
+    private var partNote: String {
+        switch jarvis.spokenPart {
+        case .whole: return "\(Persona.current.name) reads out everything he answers."
+        case .first: return "You hear the first sentence. The rest is there to read in the island."
+        case .word: return "You only hear “Very well”, “Done” or “\(SpokenPart.word.say("This is what I found for you.", .answer, as: .current) ?? "")” The answer itself is there to read in the island."
+        }
+    }
+
     private func appChoices(_ kind: String) -> [String] {
         // Keeps showing your choice even if that app was removed.
         let mine = jarvis.myApps[kind].map { [$0] } ?? []
@@ -318,7 +329,7 @@ struct JarvisPane: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(OldPlain())
+        .buttonStyle(BoxButtonStyle())
         .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 

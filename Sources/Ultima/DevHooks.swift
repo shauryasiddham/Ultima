@@ -315,21 +315,29 @@ enum DevHooks {
         PressProbe.seen = { presses += 1 }
 
         func buttons(in window: NSWindow) -> [(String, CGRect)] {
-            var found: [(String, CGRect)] = [], roles: [String: Int] = [:]
+            var found: [(String, CGRect)] = [], roles: [String: Int] = [:], native = 0
             func walk(_ e: Any, _ depth: Int) {
                 guard let o = e as? NSObject, depth < 60 else { return }
                 func get(_ name: String) -> Any? { o.responds(to: NSSelectorFromString(name)) ? o.value(forKey: name) : nil }
                 let role = (get("accessibilityRole") as? String) ?? "-"
                 roles[role, default: 0] += 1
-                if role == "AXButton", let b = (get("accessibilityFrame") as? NSValue)?.rectValue {
+                if ["AXButton", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXSlider"].contains(role), let b = (get("accessibilityFrame") as? NSValue)?.rectValue {
                     let name = ["accessibilityLabel", "accessibilityTitle", "accessibilityHelp"].compactMap { get($0) as? String }.first { !$0.isEmpty } ?? "?"
+                    guard name != "?" else { return }   // parts of scroll bars
+                    // Apple's own controls: is the control itself on top there?
+                    if role != "AXButton" || String(describing: type(of: o)).hasPrefix("NS") {
+                        let p = NSPoint(x: b.midX - window.frame.minX, y: b.midY - window.frame.minY)
+                        let hit = window.contentView?.superview?.hitTest(p)
+                        if !(hit is NSControl) { log("?    \(role) \(name) \(Int(b.width))x\(Int(b.height)) at \(Int(p.x)),\(Int(p.y)): hits \(hit.map { String(describing: type(of: $0)) } ?? "nothing") (is \(type(of: o)))") } else { native += 1 }
+                        return
+                    }
                     found.append((name, b.offsetBy(dx: -window.frame.minX, dy: -window.frame.minY)))
                     return
                 }
                 for c in get("accessibilityChildren") as? [Any] ?? [] { walk(c, depth + 1) }
             }
             if let v = window.contentView?.superview ?? window.contentView { walk(v, 0) }
-            log("   (\(roles.map { "\($0.key) \($0.value)" }.sorted().joined(separator: ", ")))")
+            log("   \(native) of Apple's controls ok (\(roles.map { "\($0.key) \($0.value)" }.sorted().joined(separator: ", ")))")
             return found
         }
         func mouse(_ type: NSEvent.EventType, _ p: NSPoint, _ w: NSWindow) {
@@ -379,10 +387,32 @@ enum DevHooks {
             }
             app.showSettings()
             try? await Task.sleep(for: .seconds(1.2))
+            NSApp.windows.first { $0.isVisible && $0.styleMask.contains(.titled) }?.setContentSize(NSSize(width: 780, height: 3600))
             for pane in SettingsView.Pane.allCases {
                 NotificationCenter.default.post(name: SettingsView.goTo, object: pane)
                 try? await Task.sleep(for: .seconds(0.9))
                 if let w = NSApp.windows.first(where: { $0.isVisible && $0.styleMask.contains(.titled) }) { await check("Settings \(pane.title)", w) }
+            }
+            // Real clicks down the menu: does each one open its page?
+            if let w = NSApp.windows.first(where: { $0.isVisible && $0.styleMask.contains(.titled) }) {
+                w.setContentSize(NSSize(width: 780, height: 600))
+                try? await Task.sleep(for: .seconds(0.6))
+                for pane in SettingsView.Pane.allCases.reversed() {
+                    var spot: NSRect?
+                    func find(_ e: Any, _ depth: Int) {
+                        guard spot == nil, let o = e as? NSObject, depth < 60 else { return }
+                        func get(_ name: String) -> Any? { o.responds(to: NSSelectorFromString(name)) ? o.value(forKey: name) : nil }
+                        let words = ["accessibilityLabel", "accessibilityTitle", "accessibilityValue"].compactMap { get($0) as? String }
+                        if words.contains(pane.title), let b = (get("accessibilityFrame") as? NSValue)?.rectValue, b.maxX - w.frame.minX < 200 { spot = b; return }
+                        for c in get("accessibilityChildren") as? [Any] ?? [] { find(c, depth + 1) }
+                    }
+                    if let v = w.contentView { find(v, 0) }
+                    guard let b = spot else { log("menu \(pane.title): not found"); continue }
+                    let p = NSPoint(x: b.midX - w.frame.minX, y: b.midY - w.frame.minY)
+                    mouse(.leftMouseDown, p, w); try? await Task.sleep(for: .milliseconds(40)); mouse(.leftMouseUp, p, w)
+                    try? await Task.sleep(for: .seconds(0.5))
+                    log("menu \(pane.title): \(w.title == pane.title ? "opens" : "DEAD, still \(w.title)")")
+                }
             }
             log("done")
             NSApp.terminate(nil)

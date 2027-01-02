@@ -32,7 +32,7 @@ struct ShortcutRecorder: View {
                     .strokeBorder(recording ? Palette.accent : (failed ? Palette.danger : Palette.hairline), lineWidth: 1)
             )
         }
-        .buttonStyle(OldPlain())
+        .buttonStyle(BoxButtonStyle())
         .help(failed ? "That shortcut is taken by another app." : "Click to change")
         .onDisappear(perform: stop)
     }

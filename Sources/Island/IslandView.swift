@@ -485,7 +485,7 @@ struct IslandView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .frame(height: 34)
                     .background(Box(17).fill(.white.opacity(0.1)))
-                    .contentShape(Pill())
+                    .contentShape(Rectangle())
             }
             .buttonStyle(IslandPressStyle())
             .focusEffectDisabled()
@@ -494,7 +494,7 @@ struct IslandView: View {
                 Glyph("mic.fill").uiFont(14, .semibold)
                     .frame(width: 34, height: 34)
                     .background(Dot().fill(appearance.gradient))
-                    .contentShape(Dot())
+                    .contentShape(Rectangle())
             }
             .buttonStyle(IslandPressStyle())
             .help(model.actions.assistantHint())
@@ -619,7 +619,7 @@ struct IslandView: View {
                             .frame(maxWidth: .infinity)
                             .frame(height: 22)
                             .background(Pill().fill(s.profile == p ? AnyShapeStyle(appearance.gradient) : AnyShapeStyle(Color.white.opacity(0.07))))
-                            .contentShape(Pill())
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(IslandPressStyle())
                     .help(p == .automatic ? "Apple's automatic fan control" : (s.helperInstalled ? p.explanation : "Needs the fan helper (Settings › Fans)"))
@@ -652,7 +652,7 @@ struct IslandView: View {
                     .frame(height: 32)
                     .background(Pill().fill(Color.white.opacity(0.08)))
                     .overlay(Pill().strokeBorder(Color.white.opacity(0.07)))
-                    .contentShape(Pill())
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(IslandPressStyle())
                 .help("Start a \(m)-minute timer")
@@ -676,7 +676,7 @@ struct IslandView: View {
                 .frame(width: 34, height: 34)
                 .background(Dot().fill(Color.ink.opacity(0.08)))
                 .overlay(Dot().strokeBorder(Color.white.opacity(0.07)))
-                .contentShape(Dot())
+                .contentShape(Rectangle())
         }
         .buttonStyle(IslandPressStyle())
         .help(help)
@@ -696,7 +696,7 @@ struct IslandView: View {
                 .uiFont(18, .semibold, digits: true)
                 .foregroundStyle(.orange)
             Button { model.cancelTimer(t.id) } label: { Glyph("xmark.circle.fill").uiFont(15) }
-                .buttonStyle(OldPlain()).foregroundStyle(Color.ink.opacity(0.45))
+                .buttonStyle(BoxButtonStyle(least: 26)).foregroundStyle(Color.ink.opacity(0.45))
         }
         .padding(.horizontal, 14)
         .frame(maxHeight: .infinity)
@@ -826,7 +826,7 @@ struct AnswerCard: View {
                 .buttonStyle(IslandButtonStyle())
                 .disabled(service.text.isEmpty)
                 Button { service.cancel(); dismiss() } label: { Glyph("xmark.circle.fill") }
-                    .buttonStyle(OldPlain()).foregroundStyle(Color.ink.opacity(0.5))
+                    .buttonStyle(BoxButtonStyle(least: 26)).foregroundStyle(Color.ink.opacity(0.5))
             }
             ScrollView {
                 Text(answerText)

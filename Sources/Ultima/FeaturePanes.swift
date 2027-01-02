@@ -674,7 +674,7 @@ struct RuleRow: View {
             .labelsHidden()
             .frame(width: 130)
             Button(action: remove) { Glyph("minus.circle.fill").foregroundStyle(Palette.textTertiary) }
-                .buttonStyle(OldPlain())
+                .buttonStyle(BoxButtonStyle(least: 24))
         }
         .opacity(rule.enabled ? 1 : 0.55)
     }

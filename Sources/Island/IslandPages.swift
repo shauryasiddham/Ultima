@@ -255,7 +255,7 @@ struct IslandTabBar: View {
     }
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 0) {
             ForEach(tabs, id: \.0) { tab in
                 let (page, symbol, title) = tab
                 let selected = model.page == page || (page == .apps && model.page == .camera)
@@ -273,13 +273,17 @@ struct IslandTabBar: View {
                                     .matchedGeometryEffect(id: "tab", in: ns)
                             }
                         }
-                        .contentShape(Pill())
+                        // The gaps around the tabs belong to them too, so a click in the bar always lands on one.
+                        .padding(.horizontal, 2)
+                        .padding(.vertical, 5)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(IslandPressStyle())
                 .help(title)
+                .accessibilityLabel(title)
             }
         }
-        .padding(5)
+        .padding(.horizontal, 3)
         .background(IslandChrome(shape: Pill()))
         .environment(\.colorScheme, .dark)
     }
@@ -412,7 +416,7 @@ struct IslandSlider: View {
                     }
                 }
             }
-            .contentShape(Pill())
+            .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0)
                 .onChanged { d in
                     guard available else { return }

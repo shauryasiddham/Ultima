@@ -16,6 +16,8 @@ public final class Assistant: ObservableObject {
     @Published public var enabled: Bool { didSet { defaults.set(enabled, forKey: "jarvisEnabled"); applySettings() } }
     @Published public var talkKey: TalkKey.Key { didSet { defaults.set(talkKey.rawValue, forKey: "jarvisTalkKey"); applySettings() } }
     @Published public var speakReplies: Bool { didSet { defaults.set(speakReplies, forKey: "jarvisSpeak") } }
+    /// How much of a reply is read aloud (Settings › Jarvis › Voice).
+    @Published public var spokenPart: SpokenPart { didSet { defaults.set(spokenPart.rawValue, forKey: "jarvisSpeakPart") } }
     @Published public var voiceID: String? { didSet { defaults.set(voiceID, forKey: "jarvisVoice"); speaker.voiceID = voiceID } }
     @Published public var smartModel: Bool { didSet { defaults.set(smartModel, forKey: "jarvisSmart"); brain.model = smartModel ? .sonnet : .haiku } }
 
@@ -67,6 +69,7 @@ public final class Assistant: ObservableObject {
         enabled = defaults.object(forKey: "jarvisEnabled") as? Bool ?? true
         talkKey = TalkKey.Key(rawValue: defaults.string(forKey: "jarvisTalkKey") ?? "") ?? .rightOption
         speakReplies = defaults.object(forKey: "jarvisSpeak") as? Bool ?? true
+        spokenPart = defaults.string(forKey: "jarvisSpeakPart").flatMap(SpokenPart.init) ?? .whole
         voiceID = defaults.string(forKey: "jarvisVoice")
         // 2.1: Sonnet is now as quick as Haiku here and plans better, so it became the default once.
         if !defaults.bool(forKey: "jarvisSonnet210") { defaults.set(true, forKey: "jarvisSmart"); defaults.set(true, forKey: "jarvisSonnet210") }
@@ -173,7 +176,18 @@ public final class Assistant: ObservableObject {
         }
     }
     public func saveVoice(_ text: String, to url: URL, done: @escaping (String) -> Void) { speaker.save(text, to: url, done: done) }
-    public func previewVoice() { speaker.say(persona.sample(manner)) }
+    public func previewVoice() {
+        speaker.say(spokenPart == .word ? "Very well. … Done." : spokenPart.say(persona.sample(manner), .answer, as: persona) ?? "")
+    }
+
+    /// Reads a reply aloud, or as much of it as you want to hear. True if it talks for the whole of it.
+    @discardableResult
+    private func speak(_ text: String, _ moment: SpokenPart.Moment) -> Bool {
+        guard speakReplies, let s = spokenPart.say(text, moment, as: persona) else { return false }
+        agent.log("says: \(s)")
+        speaker.say(s)
+        return spokenPart == .whole
+    }
 
     public func requestAccess(_ done: @escaping (Bool) -> Void = { _ in }) {
         SpeechListener.requestAccess { [weak self] access in
@@ -419,7 +433,7 @@ public final class Assistant: ObservableObject {
 
     /// Says what went wrong, or offers to sign in to Claude again and then carries on with the request.
     private func explain(_ e: Brain.BrainError, heard: String) {
-        guard e.signIn else { showAnswer(heard: heard, say: e.message, done: [], speak: true); return }
+        guard e.signIn else { showAnswer(heard: heard, say: e.message, done: [], speak: true, failed: true); return }
         claude.markSignedOut()
         let me = job
         ask("\(e.message) Open the sign-in page?", heard: heard, chips: []) { [weak self] yes in
@@ -440,7 +454,7 @@ public final class Assistant: ObservableObject {
         agent.log("asking: \(question)")
         Haptics.tick()
         model.setAssistant(.init(phase: .confirm, transcript: heard, reply: question, done: chips))
-        if speakReplies { speaker.say(Self.spoken(question)) }
+        speak(question, .question)
         scheduleHide(after: 30)
     }
 
@@ -476,7 +490,7 @@ public final class Assistant: ObservableObject {
         // Working in an app can take a while, so say the reply up front instead of at the end.
         var say = planned
         if known.contains(where: { $0.name == "use_mac" }) {
-            if speakReplies, !say.isEmpty { speaker.say(Self.spoken(say)) }
+            speak(say, .start)
             say = ""
         }
         // These come back with their own answer.
@@ -491,6 +505,7 @@ public final class Assistant: ObservableObject {
         var chips: [String] = []
         var extra: [String] = []
         var routine = false
+        var failed = false
         /// A card from an earlier step, which the next one mustn't replace.
         var cardID: UUID?
     }
@@ -501,7 +516,7 @@ public final class Assistant: ObservableObject {
             busy = false
             var say = ([p.say] + p.extra).filter { !$0.isEmpty }.joined(separator: " ")
             if say.isEmpty && p.chips.isEmpty { say = "Done." }
-            showAnswer(heard: p.heard, say: say, done: p.chips, speak: true)
+            showAnswer(heard: p.heard, say: say, done: p.chips, speak: true, failed: p.failed)
             return
         }
         let me = job
@@ -516,7 +531,7 @@ public final class Assistant: ObservableObject {
             if let c = o.chip, !o.failed { p.chips.append(c) }
             if let s = o.say {
                 // The planned reply assumed it would work.
-                if o.failed { p.say = "" }
+                if o.failed { p.say = ""; p.failed = true }
                 p.extra.append(s)
             }
             // Later steps usually build on earlier ones, so a failure ends it.
@@ -660,7 +675,7 @@ public final class Assistant: ObservableObject {
         guide.onStep = { [weak self] s in
             guard let self, self.job == me, !self.listening else { return }
             self.working(p.heard, s)
-            if self.speakReplies { self.speaker.say(s) }
+            self.speak(s, .step)
         }
         guide.start(task) { [weak self] ending in
             guard let self, self.job == me else { return }
@@ -730,7 +745,7 @@ public final class Assistant: ObservableObject {
         }
         NSSound(named: "Glass")?.play()
         model.showToast(symbol: "bell.fill", tint: .orange, title: r.text, subtitle: "Reminder", duration: 8, pulse: true)
-        if speakReplies, !listening { speaker.say("A reminder: \(r.text).") }
+        if !listening { speak("A reminder: \(r.text).", .reminder) }
         let card = Card(["title": "Reminder", "text": r.text, "blocks": [
             ["type": "text", "text": "**\(r.text)**"],
             ["type": "buttons", "items": [["id": "done", "label": "Done"], ["id": "snooze", "label": "In 10 minutes"]]],
@@ -757,14 +772,20 @@ public final class Assistant: ObservableObject {
         answerPending(yes)
     }
 
-    private func showAnswer(heard: String, say: String, done: [String], speak: Bool, hideAfter: TimeInterval? = nil) {
+    private func showAnswer(heard: String, say: String, done: [String], speak aloud: Bool, failed: Bool = false, hideAfter: TimeInterval? = nil) {
         let reply = say.isEmpty ? (done.isEmpty ? "Done." : done.joined(separator: " · ")) : say
         model.setAssistant(.init(phase: .answer, transcript: heard, reply: say.isEmpty && !done.isEmpty ? "Done." : reply, done: done))
         agent.log("answer: \(reply) \(done)")
-        if speak && speakReplies && !say.isEmpty { speaker.say(Self.spoken(say)) }
+        var heardInFull = false
+        if aloud, !say.isEmpty {
+            heardInFull = speak(say, failed ? .failed : done.isEmpty ? .answer : .done)
+        } else if aloud, spokenPart == .word, !done.isEmpty {
+            speak("Done.", .done)
+        }
         if !heard.isEmpty { memory.record(you: heard, jarvis: reply) }
         let words = Double(reply.split(separator: " ").count)
-        scheduleHide(after: hideAfter ?? min(12, max(3.2, 1.6 + words * 0.33)))
+        // A long answer stays at least until it has been read out.
+        scheduleHide(after: hideAfter ?? min(heardInFull ? 60 : 20, max(3.2, 1.6 + words * (heardInFull ? 0.45 : 0.33))))
     }
 
     private func scheduleHide(after seconds: TimeInterval) {
@@ -777,17 +798,6 @@ public final class Assistant: ObservableObject {
         }
         hideWork = w
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: w)
-    }
-
-    /// Long answers show in full but only the first couple of sentences are spoken.
-    static func spoken(_ s: String) -> String {
-        guard s.count > 220 else { return s }
-        var out = ""
-        for sentence in s.split(separator: ".", omittingEmptySubsequences: true) {
-            if out.count + sentence.count > 200 { break }
-            out += sentence + "."
-        }
-        return out.isEmpty ? String(s.prefix(200)) : out
     }
 
     public func shutDown() {
