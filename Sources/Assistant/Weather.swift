@@ -19,7 +19,7 @@ enum Weather {
 
     static func ask(_ q: WeatherQuestion) async throws -> (place: String, forecast: Forecast) {
         let wanted = q.place.isEmpty || q.place == "here" ? home : q.place
-        guard !wanted.isEmpty else { throw Problem(say: "Which city? You can set yours in Settings, Jarvis.") }
+        guard !wanted.isEmpty else { throw Problem(say: "Which city? You can set yours in Settings, \(Persona.current.name).") }
         let key = wanted.lowercased()
         let (known, old) = lock.withLock { (places[key], kept[key]) }
         if let known, let old, Date().timeIntervalSince(old.1) < 900 { return (known.name, old.0) }

@@ -75,7 +75,7 @@ final class Brain {
         } else if Self.appleReady {
             askApple(text, context: context, done: done)
         } else {
-            done(.failure(.init("I can only do quick commands until Claude is set up. See Settings › Jarvis.", tryApple: false)))
+            done(.failure(.init("I can only do quick commands until Claude is set up. See Settings › \(Persona.current.name).", tryApple: false)))
         }
     }
 
@@ -91,11 +91,9 @@ final class Brain {
         ClaudeCLI.isSignInProblem(text) ? BrainError("Your Claude sign-in has run out.", tryApple: false, signIn: true) : BrainError(friendly(text))
     }
 
-    /// The same for every request, so Claude can be started before you've finished speaking.
+    /// The same for every request (until you change who your assistant is, see `standDown`), so Claude can be started before you've finished speaking.
     /// Everything about this moment comes with the request (`situation`).
-    static let instructions = """
-    You are Jarvis, the voice assistant built into Ultima on the user's Mac. You speak in a warm, brief, \
-    slightly witty British-butler style, like Tony Stark's Jarvis, but never verbose, and never call the user "sir" or "madam".
+    static var instructions: String { Persona.current.character(.current) + "\n" + """
     Reply ONLY with JSON matching the schema: "say" is what you speak aloud (one or two short sentences, \
     no markdown, no lists, no emoji); "actions" are steps for Ultima to carry out, in order.
     You can ONLY use these actions (anything else is ignored):
@@ -122,13 +120,13 @@ final class Brain {
     - open_url always uses the default browser and can't read the page. If the user names a browser, or wants something found or \
     answered from a page, use only use_mac, and don't answer from memory in "say".
     - write_email only opens the email. If the user clearly asked to send it, follow it with use_mac: "Click Send on the new \
-    email that is open in Mail". Write message and email text in the user's own voice, not yours, and don't sign it as Jarvis.
+    email that is open in Mail". Write message and email text in the user's own voice, not yours, and don't sign it as \(Persona.current.name).
     - For files, pass the name as spoken. If you don't know where it is, leave "folder" out.
     - App names: "Apple Notes" means Apple's own; otherwise use the app's real name (e.g. "Google Chrome", "Visual Studio Code", "System Settings").
     - If the user tells you a lasting fact or preference about themselves, put it in "remember".
     - Never invent results; "say" is spoken before the actions finish, so phrase it as what you're doing.
     - Each message starts with <situation>: what's going on right now, for you to use. The user's own words come after it, under "Request:".
-    """
+    """ }
 
     static func situation(_ c: Context) -> String {
         let df = DateFormatter()
@@ -142,7 +140,7 @@ final class Brain {
         if !c.extra.isEmpty { s += "\n" + c.extra }
         if !c.facts.isEmpty { s += "\nThings the user asked you to remember:\n" + c.facts.map { "- \($0)" }.joined(separator: "\n") }
         if !c.recent.isEmpty {
-            s += "\nRecent conversation (oldest first):\n" + c.recent.map { "User: \($0.you)\nJarvis: \($0.jarvis)" }.joined(separator: "\n")
+            s += "\nRecent conversation (oldest first):\n" + c.recent.map { "User: \($0.you)\nYou: \($0.jarvis)" }.joined(separator: "\n")
         }
         return s
     }
@@ -259,9 +257,9 @@ final class Brain {
             Task {
                 do {
                     let session = LanguageModelSession(instructions: """
-                    You are Jarvis, a brief, friendly voice assistant on a Mac. Answer in at most three short spoken \
+                    \(Persona.current.character(.current)) Answer in at most three short spoken \
                     sentences, no markdown. You can't take actions here; if asked to do something, say you need \
-                    Claude for that (set up in Settings › Jarvis).
+                    Claude for that (set up in Settings › \(Persona.current.name)).
                     """)
                     let reply = try await session.respond(to: text)
                     await MainActor.run { done(.success(AssistantPlan(say: reply.content))) }

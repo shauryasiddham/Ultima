@@ -1,4 +1,5 @@
 import SwiftUI
+import DesignSystem
 
 /// The island-style command bar's outline: flush with the top of the screen, with small concave shoulders
 /// where it meets the screen edge (so it reads as part of the notch) and rounded lower corners.
@@ -11,9 +12,13 @@ struct NotchCardShape: Shape {
         set { bottomRadius = newValue.first; shoulder = newValue.second }
     }
 
+    private let look = Look.current
+    init(bottomRadius: CGFloat, shoulder: CGFloat) { self.bottomRadius = bottomRadius; self.shoulder = shoulder }
+
     func path(in r: CGRect) -> Path {
         let s = max(0, min(shoulder, r.width / 4, r.height / 3))
         let b = max(0, min(bottomRadius, (r.width - 2 * s) / 2, r.height - s))
+        if let p = Steps.notch(r, radius: b, shoulder: s, look: look) { return p }
         var p = Path()
         p.move(to: CGPoint(x: r.minX, y: r.minY))
         p.addQuadCurve(to: CGPoint(x: r.minX + s, y: r.minY + s), control: CGPoint(x: r.minX + s, y: r.minY))

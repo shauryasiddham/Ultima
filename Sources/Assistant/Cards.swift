@@ -130,17 +130,14 @@ final class CardPanel: NSPanel, WKNavigationDelegate, WKScriptMessageHandler {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         animationBehavior = .utilityWindow
         appearance = NSAppearance(named: .darkAqua)
-        title = "Jarvis card"
+        title = "\(Persona.current.name) card"
 
         let root = NSView()
         root.wantsLayer = true
-        root.layer?.backgroundColor = NSColor(red: 0.098, green: 0.098, blue: 0.098, alpha: 1).cgColor
-        root.layer?.cornerRadius = 18
         root.layer?.cornerCurve = .continuous
         root.layer?.masksToBounds = true
-        root.layer?.borderWidth = 1
-        root.layer?.borderColor = NSColor.white.withAlphaComponent(0.12).cgColor
         contentView = root
+        dress()
         let header = NSHostingView(rootView: CardBar(state: state, cards: cards, act: { [weak self] in self?.act($0) }))
         web.navigationDelegate = self
         web.setValue(false, forKey: "drawsBackground")
@@ -156,15 +153,46 @@ final class CardPanel: NSPanel, WKNavigationDelegate, WKScriptMessageHandler {
         }
     }
 
+    /// The card's own edge and background, in the look chosen in Settings.
+    private func dress() {
+        guard let l = contentView?.layer else { return }
+        let look = Look.current
+        l.backgroundColor = Self.paper(look).cgColor
+        l.cornerRadius = look == .pixel || look == .terminal ? 0 : (look == .minimal ? 10 : 18)
+        l.borderWidth = look == .pixel ? 3 : 1
+        let accent = Theme.accent(dark: true)
+        l.borderColor = (look == .pixel ? NSColor.white.withAlphaComponent(0.9) : (look == .terminal || look == .fancy ? accent.withAlphaComponent(0.8) : NSColor.white.withAlphaComponent(0.12))).cgColor
+        invalidateShadow()
+    }
+
+    static func paper(_ look: Look) -> NSColor {
+        switch look {
+        case .pixel: return NSColor(srgbRed: 0.055, green: 0.055, blue: 0.085, alpha: 1)
+        case .terminal: return NSColor(srgbRed: 0.012, green: 0.016, blue: 0.014, alpha: 1)
+        default: return NSColor(srgbRed: 0.098, green: 0.098, blue: 0.098, alpha: 1)
+        }
+    }
+
+    private static func css(_ c: NSColor) -> String {
+        let s = c.usingColorSpace(.sRGB) ?? c
+        return String(format: "#%02x%02x%02x", Int((s.redComponent * 255).rounded()), Int((s.greenComponent * 255).rounded()), Int((s.blueComponent * 255).rounded()))
+    }
+
+    private static let pixelFont = Bundle.main.url(forResource: "PixelifySans", withExtension: "ttf").flatMap { try? Data(contentsOf: $0) }?.base64EncodedString()
+
     func show(_ c: Card) {
         card = c
+        dress()
         state.title = c.title
         draw()
     }
 
     private func draw() {
         guard ready, let json = card?.json else { return }
-        web.callAsyncJavaScript("show(JSON.parse(c))", arguments: ["c": json], in: nil, in: .page) { [weak self] r in
+        let look = Look.current
+        var args: [String: Any] = ["c": json, "look": look.rawValue, "bg": Self.css(Self.paper(look)), "a": Self.css(Theme.accent(dark: true)), "font": ""]
+        if look == .pixel, let f = Self.pixelFont { args["font"] = f }
+        web.callAsyncJavaScript("await dress(look,bg,a,font);show(JSON.parse(c))", arguments: args, in: nil, in: .page) { [weak self] r in
             if case .failure(let e) = r { self?.cards?.log("card: \(e)") }
         }
     }
@@ -244,7 +272,7 @@ final class CardPanel: NSPanel, WKNavigationDelegate, WKScriptMessageHandler {
             guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(b.width * k), pixelsHigh: Int(b.height * k), bitsPerSample: 8, samplesPerPixel: 4,
                                              hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
                   let g = NSGraphicsContext(bitmapImageRep: rep) else { done(nil); return }
-            g.cgContext.setFillColor(CGColor(red: 0.098, green: 0.098, blue: 0.098, alpha: 1))
+            g.cgContext.setFillColor(Self.paper(.current).cgColor)
             g.cgContext.fill(CGRect(x: 0, y: 0, width: b.width * k, height: b.height * k))
             g.cgContext.scaleBy(x: k, y: k)
             page.draw(with: .mediaBox, to: g.cgContext)
@@ -297,7 +325,7 @@ private struct CardBar: View {
     var body: some View {
         HStack(spacing: 2) {
             Text(state.saved ?? state.title)
-                .font(.system(size: 14, weight: .semibold))
+                .uiFont(14, .semibold)
                 .lineLimit(1)
                 .contentTransition(.opacity)
                 .animation(Motion.content, value: state.saved)
@@ -322,7 +350,7 @@ private struct CardBar: View {
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .foregroundStyle(.white.opacity(0.85))
-        .font(.system(size: 12, weight: .medium))
+        .uiFont(12, .medium)
         .padding(.leading, 20)
         .padding(.trailing, Space.s)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

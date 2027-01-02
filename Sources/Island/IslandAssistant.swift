@@ -1,7 +1,8 @@
 import SwiftUI
 import DesignSystem
+import UltimaCore
 
-// Jarvis in the island: a logo that moves with your voice (three styles), your words as you speak,
+// Jarvis in the island: a logo that moves with your voice (four styles), your words as you speak,
 // a shimmering edge while it thinks, and the reply with chips for what it did.
 
 struct AssistantRow: View {
@@ -31,16 +32,19 @@ struct AssistantRow: View {
                 if state.phase == .typing { AssistantTextBox(model: model, colors: [appearance.startColor, appearance.endColor]) } else {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(caption)
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.5))
+                        .uiFont(10.5, .semibold)
+                        .foregroundStyle(Color.ink.opacity(0.5))
                         .textCase(.uppercase)
                     Text(mainText)
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(.white.opacity(state.phase == .listening && state.transcript.isEmpty ? 0.45 : 0.95))
+                        .uiFont(14, .medium)
+                        .foregroundStyle(Color.ink.opacity(state.phase == .listening && state.transcript.isEmpty ? 0.45 : 0.95))
                         .lineLimit(state.phase == .answer ? 5 : (state.phase == .confirm ? 4 : 2))
                         .fixedSize(horizontal: false, vertical: true)
                         .contentTransition(.opacity)
                         .animation(Motion.content, value: mainText)
+                        .overlay(alignment: .leading) {
+                            if Look.current == .terminal && state.phase == .listening && state.transcript.isEmpty { BlinkingCursor().offset(x: -14) }
+                        }
                 }
                 Spacer(minLength: 0)
                 }
@@ -60,17 +64,17 @@ struct AssistantRow: View {
                 HStack(spacing: 6) {
                     ForEach(Array(state.done.prefix(4).enumerated()), id: \.offset) { _, item in
                         Label(item, systemImage: "checkmark")
-                            .font(.system(size: 10.5, weight: .semibold))
+                            .uiFont(10.5, .semibold)
                             .lineLimit(1)
                             .padding(.horizontal, 8).padding(.vertical, 4)
-                            .background(Capsule().fill(Color.white.opacity(0.1)))
+                            .background(Pill().fill(Color.white.opacity(0.1)))
                             .transition(.scale(scale: 0.6).combined(with: .opacity))
                     }
                 }
-                .foregroundStyle(.white.opacity(0.85))
+                .foregroundStyle(Color.ink.opacity(0.85))
             }
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(Color.ink)
         .padding(.horizontal, 22)
         .padding(.top, 6)
     }
@@ -79,15 +83,15 @@ struct AssistantRow: View {
         switch state.phase {
         case .listening: return "Listening"
         case .thinking: return state.reply.isEmpty ? "Thinking" : "Working · Esc to stop"
-        case .answer: return state.transcript.isEmpty ? "Jarvis" : "“\(state.transcript.prefix(60))”"
-        case .confirm: return "Should I?"
+        case .answer: return state.transcript.isEmpty ? Persona.current.name : "“\(state.transcript.prefix(60))”"
+        case .confirm: return Persona.current.question
         case .typing: return ""
         }
     }
 
     private var mainText: String {
         switch state.phase {
-        case .listening: return state.transcript.isEmpty ? "Go ahead, I'm listening…" : state.transcript
+        case .listening: return state.transcript.isEmpty ? Persona.current.invitation : state.transcript
         case .thinking: return state.reply.isEmpty ? state.transcript : state.reply
         case .answer, .confirm: return state.reply
         case .typing: return ""
@@ -105,23 +109,23 @@ private struct AssistantTextBox: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            TextField("", text: $model.assistantDraft, prompt: Text("Ask Jarvis anything…").foregroundColor(.white.opacity(0.4)))
+            TextField("", text: $model.assistantDraft, prompt: Text("Ask \(Persona.current.name) anything…").foregroundColor(.white.opacity(0.4)))
                 .textFieldStyle(.plain)
-                .font(.system(size: 15, weight: .medium))
+                .uiFont(15, .medium)
                 .tint(colors.first ?? .blue)
                 .focused($focused)
                 .onSubmit { model.assistantSubmit(model.assistantDraft) }
             Button { model.actions.toggleAssistant() } label: {
-                Image(systemName: "mic.fill").font(.system(size: 13, weight: .semibold)).frame(width: 26, height: 26).contentShape(Rectangle())
+                Glyph("mic.fill").uiFont(13, .semibold).frame(width: 26, height: 26).contentShape(Rectangle())
             }
             .buttonStyle(IslandPressStyle())
-            .foregroundStyle(.white.opacity(0.6))
+            .foregroundStyle(Color.ink.opacity(0.6))
             .help("Speak instead")
             Button { model.assistantSubmit(model.assistantDraft) } label: {
-                Image(systemName: "arrow.up").font(.system(size: 13, weight: .bold))
+                Glyph("arrow.up").uiFont(13, .bold)
                     .foregroundStyle(empty ? .white.opacity(0.4) : .black)
                     .frame(width: 26, height: 26)
-                    .background(Circle().fill(.white.opacity(empty ? 0.12 : 1)))
+                    .background(Dot().fill(.white.opacity(empty ? 0.12 : 1)))
             }
             .buttonStyle(IslandPressStyle())
             .disabled(empty)
@@ -130,8 +134,8 @@ private struct AssistantTextBox: View {
         .padding(.leading, 14)
         .padding(.trailing, 6)
         .frame(height: 38)
-        .background(Capsule().fill(.white.opacity(0.09)))
-        .overlay(Capsule().strokeBorder(LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing).opacity(0.8), lineWidth: 1))
+        .background(Pill().fill(.white.opacity(0.09)))
+        .overlay(Pill().strokeBorder(LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing).opacity(0.8), lineWidth: 1))
         .onAppear {
             // The window gets the keyboard a moment after this appears.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { focused = true }
@@ -143,13 +147,14 @@ private struct AssistantTextBox: View {
 /// stands still otherwise. Pick a style in Settings › Jarvis.
 public struct JarvisLogo: View {
     public enum Style: String, CaseIterable, Identifiable {
-        case reactor, bars, hexagon
+        case reactor, bars, hexagon, eyes
         public var id: String { rawValue }
         public var title: String {
             switch self {
             case .reactor: return "Reactor ring"
             case .bars: return "Voice bars"
             case .hexagon: return "Hexagon"
+            case .eyes: return "Machine eyes"
             }
         }
     }
@@ -182,10 +187,11 @@ public struct JarvisLogo: View {
                 case .reactor: reactor(&c, side / 2, t, level, paint)
                 case .bars: bars(&c, side, t, level, paint)
                 case .hexagon: hexagon(&c, side / 2, t, level, paint)
+                case .eyes: eyes(&c, side / 2, t, level, paint)
                 }
             }
         }
-        .accessibilityLabel("Jarvis")
+        .accessibilityLabel(Persona.current.name)
     }
 
     private func arc(_ r: CGFloat, _ from: Double, _ to: Double) -> Path {
@@ -257,6 +263,34 @@ public struct JarvisLogo: View {
     }
 }
 
+private extension JarvisLogo {
+    /// Armour plates around two slanted eyes. The eyes burn brighter as you speak and sweep while it works.
+    func eyes(_ c: inout GraphicsContext, _ r: CGFloat, _ t: Double, _ level: Double, _ paint: GraphicsContext.Shading) {
+        func plate(_ points: [(CGFloat, CGFloat)]) -> Path {
+            var p = Path()
+            p.addLines(points.map { CGPoint(x: $0.0 * r, y: $0.1 * r) })
+            p.closeSubpath()
+            return p
+        }
+        let light = phase == .thinking ? 0.55 + 0.45 * sin(t * 7) : (phase == .listening ? 0.55 + 0.45 * min(1, level * 1.4) : 1)
+        for side in [CGFloat(-1), 1] {
+            let brow = plate([(0.05 * side, -0.3), (0.16 * side, -0.72), (0.62 * side, -1), (0.9 * side, -0.52), (0.8 * side, -0.3), (0.12 * side, -0.08)])
+            let cheek = plate([(0.9 * side, -0.38), (0.96 * side, 0.1), (0.66 * side, 0.66), (0.58 * side, 0.2), (0.82 * side, -0.14)])
+            let jaw = plate([(0.07 * side, 0.34), (0.48 * side, 0.26), (0.56 * side, 0.74), (0.3 * side, 1), (0.07 * side, 0.9)])
+            for (p, shade) in [(brow, 1.0), (cheek, 0.72), (jaw, 0.5)] { c.opacity = shade; c.fill(p, with: paint) }
+            c.opacity = 1
+            // The eye: a blade that rises outwards.
+            let open = 0.1 + 0.09 * CGFloat(level)
+            let eye = plate([(0.13 * side, 0.12), (0.74 * side, -0.2), (0.6 * side, -0.2 + 0.26 + open), (0.24 * side, 0.12 + open)])
+            var glow = c
+            glow.addFilter(.blur(radius: r * 0.14))
+            glow.opacity = light
+            glow.fill(eye, with: .color(colors.first ?? .red))
+            c.fill(eye, with: .color(.white.opacity(0.35 + 0.65 * light)))
+        }
+    }
+}
+
 /// Live voice bars from the microphone level history.
 struct VoiceBars: View {
     @ObservedObject var voice: VoiceLevel
@@ -265,7 +299,7 @@ struct VoiceBars: View {
     var body: some View {
         HStack(alignment: .center, spacing: 2) {
             ForEach(Array(voice.history.suffix(12).enumerated()), id: \.offset) { _, v in
-                Capsule()
+                Pill()
                     .fill(LinearGradient(colors: colors, startPoint: .bottom, endPoint: .top))
                     .frame(width: 3, height: 3 + 23 * v)
             }

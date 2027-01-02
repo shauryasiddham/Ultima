@@ -30,7 +30,7 @@ struct OnboardingView: View {
                 HStack {
                     HStack(spacing: 6) {
                         ForEach(0..<4) { i in
-                            Capsule()
+                            Pill()
                                 .fill(i == step ? Palette.accent : Palette.hairline)
                                 .frame(width: i == step ? 18 : 6, height: 6)
                         }
@@ -58,19 +58,19 @@ struct OnboardingView: View {
     private var welcome: some View {
         VStack(spacing: Space.l) {
             ZStack {
-                RoundedRectangle(cornerRadius: 26, style: .continuous)
+                Box(26)
                     .fill(LinearGradient(colors: [Palette.accent, Color.purple], startPoint: .topLeading, endPoint: .bottomTrailing))
                     .frame(width: 96, height: 96)
                     .elevation(Elevation.card)
-                Image(systemName: "sparkle.magnifyingglass")
-                    .font(.system(size: 44, weight: .semibold))
+                Glyph("sparkle.magnifyingglass")
+                    .uiFont(44, .semibold)
                     .foregroundStyle(.white)
             }
             .padding(.bottom, Space.s)
             Text("Welcome to Ultima")
                 .font(Typography.display)
             Text("A faster way to find anything, run anything,\nand keep your Mac calm.")
-                .font(.system(size: 15))
+                .uiFont(15)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(Palette.textSecondary)
         }
@@ -115,8 +115,8 @@ struct OnboardingView: View {
 
     private var privacy: some View {
         VStack(spacing: Space.l) {
-            Image(systemName: "lock.shield")
-                .font(.system(size: 40, weight: .regular))
+            Glyph("lock.shield")
+                .uiFont(40, .regular)
                 .foregroundStyle(Palette.accent)
             Text("Private by design")
                 .font(Typography.title)
@@ -130,7 +130,7 @@ struct OnboardingView: View {
 
     private func tip(_ symbol: String, _ text: String) -> some View {
         HStack(spacing: Space.m) {
-            Image(systemName: symbol)
+            Glyph(symbol)
                 .frame(width: 20)
                 .foregroundStyle(Palette.accent)
             Text(text).foregroundStyle(Palette.textSecondary)

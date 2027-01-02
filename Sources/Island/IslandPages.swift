@@ -38,14 +38,14 @@ struct HUDRow: View {
                 }
             }
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(Color.ink)
     }
 
     // MARK: Styles
 
     private func row<Bar: View>(@ViewBuilder _ bar: () -> Bar) -> some View {
         HStack(spacing: 12) {
-            icon.font(.system(size: 17, weight: .semibold)).frame(width: 26)
+            icon.uiFont(17, .semibold).frame(width: 26)
             bar()
             if appearance.hudShowsPercent { percent(size: 13).frame(width: 42, alignment: .trailing) }
         }
@@ -55,10 +55,10 @@ struct HUDRow: View {
 
     private var micRow: some View {
         HStack(spacing: 12) {
-            icon.font(.system(size: 17, weight: .semibold)).frame(width: 26)
-            Text(hud.muted ? "Microphone off" : "Microphone on").font(.system(size: 13, weight: .semibold))
+            icon.uiFont(17, .semibold).frame(width: 26)
+            Text(hud.muted ? "Microphone off" : "Microphone on").uiFont(13, .semibold)
             Spacer(minLength: 0)
-            Circle().fill(hud.muted ? Color.red : Color.green).frame(width: 8, height: 8)
+            Dot().fill(hud.muted ? Color.red : Color.green).frame(width: 8, height: 8)
                 .shadow(color: hud.muted ? .red : .green, radius: 4)
         }
         .padding(.horizontal, 20)
@@ -68,12 +68,12 @@ struct HUDRow: View {
     /// Notch-sized: icon on the left wing, a filling ring (or the number) on the right.
     private var wings: some View {
         HStack(spacing: 0) {
-            icon.font(.system(size: 13, weight: .semibold))
+            icon.uiFont(13, .semibold)
                 .frame(width: IslandView.Layout.wing - 8, alignment: .leading)
             Spacer(minLength: notchWidth)
             ZStack {
-                Circle().stroke(Color.white.opacity(0.16), lineWidth: 2.6)
-                Circle().trim(from: 0, to: max(0.001, shown))
+                Dot(ring: true).stroke(Color.white.opacity(0.16), lineWidth: 2.6)
+                Dot(ring: true).trim(from: 0, to: max(0.001, shown))
                     .stroke(fill, style: StrokeStyle(lineWidth: 2.6, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                     .shadow(color: glow, radius: 3)
@@ -95,8 +95,8 @@ struct HUDRow: View {
     private var big: some View {
         VStack(spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                icon.font(.system(size: 20, weight: .semibold))
-                Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white.opacity(0.7))
+                icon.uiFont(20, .semibold)
+                Text(title).uiFont(13, .semibold).foregroundStyle(Color.ink.opacity(0.7))
                 Spacer(minLength: 0)
                 percent(size: 28)
             }
@@ -122,7 +122,7 @@ struct HUDRow: View {
 
     private func percent(size: CGFloat) -> some View {
         Text(hud.muted ? "Off" : "\(Int((hud.value * 100).rounded()))%")
-            .font(.system(size: size, weight: .semibold, design: size > 20 ? .rounded : .default).monospacedDigit())
+            .uiFont(size, .semibold, rounded: size > 20, digits: true)
             // No .numericText content transition here: SwiftUI kept ~0.7 MB per change for it and never gave it back,
             // so a few days of volume keys grew Ultima past 300 MB (measured with --stress … --phases hudsame).
     }
@@ -130,19 +130,19 @@ struct HUDRow: View {
     @ViewBuilder private var icon: some View {
         switch hud.kind {
         case .volume:
-            Image(systemName: hud.muted || hud.value == 0 ? "speaker.slash.fill" : "speaker.wave.3.fill", variableValue: hud.value)
+            Glyph(hud.muted || hud.value == 0 ? "speaker.slash.fill" : "speaker.wave.3.fill", value: hud.value)
                 .contentTransition(.symbolEffect(.replace))
                 .foregroundStyle(appearance.hudColor == .white ? AnyShapeStyle(Color.white) : AnyShapeStyle(fill))
         case .brightness:
-            Image(systemName: hud.value < 0.5 ? "sun.min.fill" : "sun.max.fill")
+            Glyph(hud.value < 0.5 ? "sun.min.fill" : "sun.max.fill")
                 .foregroundStyle(appearance.hudColor == .white ? AnyShapeStyle(Color.white) : AnyShapeStyle(fill))
                 .contentTransition(.symbolEffect(.replace))
         case .keyboard:
-            Image(systemName: hud.value < 0.5 ? "light.min" : "light.max")
+            Glyph(hud.value < 0.5 ? "light.min" : "light.max")
                 .foregroundStyle(appearance.hudColor == .white ? AnyShapeStyle(Color.white) : AnyShapeStyle(fill))
                 .contentTransition(.symbolEffect(.replace))
         case .mic:
-            Image(systemName: hud.muted ? "mic.slash.fill" : "mic.fill")
+            Glyph(hud.muted ? "mic.slash.fill" : "mic.fill")
                 .foregroundStyle(hud.muted ? .red : .green)
                 .contentTransition(.symbolEffect(.replace))
         }
@@ -152,7 +152,7 @@ struct HUDRow: View {
         let lit = Int((shown * Double(Self.segments)).rounded())
         return HStack(spacing: 3) {
             ForEach(0..<Self.segments, id: \.self) { i in
-                Capsule()
+                Pill()
                     .fill(i < lit ? AnyShapeStyle(fill) : AnyShapeStyle(Color.white.opacity(0.16)))
                     .frame(height: i < lit ? 12 : 8)
                     .shadow(color: i < lit ? glow : .clear, radius: 3)
@@ -167,8 +167,8 @@ struct HUDRow: View {
         GeometryReader { g in
             let w = max(height, g.size.width * shown)
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.white.opacity(0.14))
-                Capsule().fill(fill)
+                Pill().fill(Color.white.opacity(0.14))
+                Pill().fill(fill)
                     .frame(width: w)
                     .shadow(color: glow, radius: height)
             }
@@ -218,24 +218,24 @@ struct CleaningRow: View {
     var body: some View {
         HStack(spacing: 12) {
             ZStack {
-                Circle().fill(appearance.gradient).frame(width: 38, height: 38)
-                Image(systemName: "sparkles")
-                    .font(.system(size: 17, weight: .semibold))
+                Dot().fill(appearance.gradient).frame(width: 38, height: 38)
+                Glyph("sparkles")
+                    .uiFont(17, .semibold)
                     .symbolEffect(.pulse, options: .repeating)
             }
             .scaleEffect(shimmer ? 1.06 : 0.96)
             .onAppear { withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) { shimmer = true } }
             VStack(alignment: .leading, spacing: 1) {
-                Text("Cleaning mode").font(.system(size: 13, weight: .semibold))
+                Text("Cleaning mode").uiFont(13, .semibold)
                 Text("Keyboard is off · \(DurationText.clock(max(0, cleaning.ends.timeIntervalSince(now))))")
-                    .font(.system(size: 11).monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.65))
+                    .uiFont(11, digits: true)
+                    .foregroundStyle(Color.ink.opacity(0.65))
             }
             Spacer(minLength: 0)
             Button("+1 min") { controls.addCleaningTime() }.buttonStyle(IslandButtonStyle())
             Button("Done") { controls.stopCleaning() }.buttonStyle(IslandButtonStyle(prominent: true))
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(Color.ink)
         .padding(.horizontal, 22)
         .frame(height: 56)
     }
@@ -263,24 +263,24 @@ struct IslandTabBar: View {
                     withAnimation(Motion.island) { model.page = page }
                     Haptics.tick()
                 } label: {
-                    Image(systemName: symbol)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.white.opacity(selected ? 1 : 0.6))
+                    Glyph(symbol)
+                        .uiFont(13, .semibold)
+                        .foregroundStyle(Color.ink.opacity(selected ? 1 : 0.6))
                         .frame(width: 44, height: 30)
                         .background {
                             if selected {
-                                Capsule().fill(appearance.gradient.opacity(0.9))
+                                Pill().fill(appearance.gradient.opacity(0.9))
                                     .matchedGeometryEffect(id: "tab", in: ns)
                             }
                         }
-                        .contentShape(Capsule())
+                        .contentShape(Pill())
                 }
                 .buttonStyle(IslandPressStyle())
                 .help(title)
             }
         }
         .padding(5)
-        .background(IslandChrome(shape: Capsule()))
+        .background(IslandChrome(shape: Pill()))
         .environment(\.colorScheme, .dark)
     }
 }
@@ -291,15 +291,31 @@ struct IslandChrome<S: InsettableShape>: View {
 
     var body: some View {
         ZStack {
-            if #available(macOS 26.0, *) {
-                shape.fill(Color.black.opacity(0.55)).glassEffect(.regular, in: shape)
-            } else {
-                GlassBackground(.hudWindow).clipShape(shape)
-                shape.fill(Color.black.opacity(0.55))
+            switch Look.current {
+            case .classic, .fancy:
+                if #available(macOS 26.0, *) {
+                    shape.fill(Color.black.opacity(0.55)).glassEffect(.regular, in: shape)
+                } else {
+                    GlassBackground(.hudWindow).clipShape(shape)
+                    shape.fill(Color.black.opacity(0.55))
+                }
+                if Look.current == .fancy {
+                    shape.fill(LinearGradient(colors: [Theme.startColor.opacity(0.4), Theme.endColor.opacity(0.4)], startPoint: .leading, endPoint: .trailing))
+                }
+                shape.strokeBorder(Color.white.opacity(Look.current == .fancy ? 0.28 : 0.12), lineWidth: 1)
+            case .pixel:
+                shape.fill(Color.black.opacity(0.5)).offset(y: 5)
+                shape.fill(Color(red: 0.055, green: 0.055, blue: 0.085))
+                shape.strokeBorder(Color.white.opacity(0.9), lineWidth: 2)
+            case .terminal:
+                shape.fill(Color(red: 0.012, green: 0.016, blue: 0.014))
+                shape.strokeBorder(Color.neon.opacity(0.8), lineWidth: 1)
+            case .minimal:
+                shape.fill(Color(white: 0.055))
+                shape.strokeBorder(Color.white.opacity(0.1), lineWidth: 1)
             }
-            shape.strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
         }
-        .shadow(color: .black.opacity(0.3), radius: 12, y: 6)
+        .shadow(color: .black.opacity(Look.current == .pixel ? 0 : 0.3), radius: 12, y: 6)
     }
 }
 
@@ -372,30 +388,30 @@ struct IslandSlider: View {
         GeometryReader { g in
             let v = dragging ?? value
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.white.opacity(0.09))
+                Pill().fill(Color.white.opacity(0.09))
                 if available {
-                    Capsule().fill(tint)
+                    Pill().fill(tint)
                         .frame(width: max(32, g.size.width * v))
                         .shadow(color: .black.opacity(0.25), radius: 4, x: 2)
                 }
                 HStack {
-                    Image(systemName: symbol, variableValue: v)
-                        .font(.system(size: 13, weight: .semibold))
+                    Glyph(symbol, value: v)
+                        .uiFont(13, .semibold)
                         .contentTransition(.symbolEffect(.replace))
                         .frame(width: 32)
                     if available {
                         Spacer()
                         Text("\(Int((v * 100).rounded()))%")
-                            .font(.system(size: 11, weight: .semibold).monospacedDigit())   // no .numericText: it leaks
+                            .uiFont(11, .semibold, digits: true)   // no .numericText: it leaks
                             .opacity(0.85)
                             .padding(.trailing, 12)
                     } else {
-                        Text(unavailable).font(.system(size: 11)).foregroundStyle(.white.opacity(0.45))
+                        Text(unavailable).uiFont(11).foregroundStyle(Color.ink.opacity(0.45))
                         Spacer()
                     }
                 }
             }
-            .contentShape(Capsule())
+            .contentShape(Pill())
             .gesture(DragGesture(minimumDistance: 0)
                 .onChanged { d in
                     guard available else { return }
@@ -424,20 +440,20 @@ struct ControlTile: View {
         Button(action: action) {
             VStack(spacing: 6) {
                 ZStack {
-                    Circle().fill(Color.white.opacity(0.1))
-                    Circle().fill(tint).opacity(on ? 1 : 0).scaleEffect(on ? 1 : 0.4)
-                    Image(systemName: symbol)
-                        .font(.system(size: 16, weight: .semibold))
+                    Dot().fill(Color.white.opacity(0.1))
+                    Dot().fill(tint).opacity(on ? 1 : 0).scaleEffect(on ? 1 : 0.4)
+                    Glyph(symbol)
+                        .uiFont(16, .semibold)
                         .symbolEffect(.bounce, value: on)
                 }
                 .frame(width: 42, height: 42)
-                .overlay(Circle().strokeBorder(Color.white.opacity(0.08)))
+                .overlay(Dot().strokeBorder(Color.white.opacity(0.08)))
                 .animation(Motion.island, value: on)
                 Text(title)
-                    .font(.system(size: 10.5, weight: .semibold))
+                    .uiFont(10.5, .semibold)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
-                    .foregroundStyle(.white.opacity(0.85))
+                    .foregroundStyle(Color.ink.opacity(0.85))
                     .contentTransition(.opacity)
             }
             .frame(maxWidth: .infinity)
@@ -494,20 +510,15 @@ struct AppTile: View {
     var body: some View {
         Button(action: action) {
             VStack(spacing: 6) {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .strokeBorder(LinearGradient(colors: [.white.opacity(0.45), .white.opacity(0.05)], startPoint: .top, endPoint: .bottom), lineWidth: 1)
-                    )
-                    .overlay(Image(systemName: symbol).font(.system(size: 21, weight: .semibold)).foregroundStyle(.white)
+                TileSurface(colors: colors, radius: 14)
+                    .overlay(Glyph(symbol).uiFont(21, .semibold).foregroundStyle(Look.current == .terminal ? Color.neon : .white)
                         .shadow(color: .black.opacity(0.25), radius: 2, y: 1))
                     .frame(width: 50, height: 50)
-                    .shadow(color: colors.first?.opacity(hover ? 0.6 : 0.3) ?? .clear, radius: hover ? 10 : 6, y: 3)
+                    .shadow(color: Look.current == .minimal || Look.current == .pixel ? .clear : (colors.first?.opacity(hover ? 0.6 : 0.3) ?? .clear), radius: hover ? 10 : 6, y: 3)
                     .scaleEffect(hover ? 1.08 : 1)
                 Text(title)
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.88))
+                    .uiFont(10.5, .semibold)
+                    .foregroundStyle(Color.ink.opacity(0.88))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
@@ -529,7 +540,7 @@ struct CameraPage: View {
             switch status {
             case .authorized:
                 CameraMirror()
-                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .clipShape(Box(18))
             case .notDetermined:
                 message("Use the camera as a mirror?", detail: "Video stays on this Mac and stops when the island closes.", button: "Allow Camera") {
                     AVCaptureDevice.requestAccess(for: .video) { _ in
@@ -549,9 +560,9 @@ struct CameraPage: View {
 
     private func message(_ title: String, detail: String, button: String, action: @escaping () -> Void) -> some View {
         VStack(spacing: 8) {
-            Image(systemName: "camera.fill").font(.system(size: 26)).foregroundStyle(.white.opacity(0.7))
-            Text(title).font(.system(size: 14, weight: .semibold))
-            Text(detail).font(.system(size: 11)).foregroundStyle(.white.opacity(0.6)).multilineTextAlignment(.center)
+            Glyph("camera.fill").uiFont(26).foregroundStyle(Color.ink.opacity(0.7))
+            Text(title).uiFont(14, .semibold)
+            Text(detail).uiFont(11).foregroundStyle(Color.ink.opacity(0.6)).multilineTextAlignment(.center)
             Button(button, action: action).buttonStyle(IslandButtonStyle(prominent: true))
         }
         .padding()

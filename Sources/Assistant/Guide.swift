@@ -67,7 +67,7 @@ final class Guide {
     private func current(_ me: Int) -> Bool { lock.lock(); defer { lock.unlock() }; return run == me }
 
     private func work(_ task: String, me: Int) -> Ending {
-        guard let mind = ClaudeSession(model: Brain.Model.sonnet.rawValue, system: Self.instructions) else { return .failed(.init("I need Claude for that. You can set it up in Settings, Jarvis.", tryApple: false)) }
+        guard let mind = ClaudeSession(model: Brain.Model.sonnet.rawValue, system: Self.instructions) else { return .failed(.init("I need Claude for that. You can set it up in Settings, \(Persona.current.name).", tryApple: false)) }
         lock.lock()
         let wanted = run == me
         if wanted { self.mind = mind }
@@ -159,7 +159,7 @@ private final class RingPanel {
         p.ignoresMouseEvents = true
         p.hidesOnDeactivate = false
         p.isReleasedWhenClosed = false
-        p.title = "Jarvis guide"
+        p.title = "\(Persona.current.name) guide"
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         let local = CGRect(x: r.minX - screen.frame.minX, y: screen.frame.maxY - r.maxY, width: r.width, height: r.height)
         p.contentView = NSHostingView(rootView: RingView(target: local.insetBy(dx: -6, dy: -6), text: text, area: screen.frame.size))
@@ -190,14 +190,14 @@ private struct RingView: View {
                 .opacity(landed ? 1 : 0)
                 .position(x: target.midX, y: target.midY)
             Text(text)
-                .font(.system(size: 14, weight: .semibold))
+                .uiFont(14, .semibold)
                 .foregroundStyle(.white)
                 .fixedSize(horizontal: false, vertical: true)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 9)
-                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.black.opacity(0.9)))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.white.opacity(0.15)))
+                .background(Box(12).fill(.black.opacity(0.9)))
+                .overlay(Box(12).strokeBorder(.white.opacity(0.15)))
                 .frame(width: 320)
                 .position(x: min(max(170, target.midX), area.width - 170), y: below ? target.maxY + 34 : target.minY - 34)
                 .opacity(landed ? 1 : 0)
@@ -211,9 +211,9 @@ private struct RingView: View {
 
     private var ring: some View {
         let radius = min(14, target.height / 2)
-        return RoundedRectangle(cornerRadius: radius, style: .continuous)
-            .stroke(Color(red: 0.2, green: 0.6, blue: 1), lineWidth: 3)
-            .shadow(color: Color(red: 0.2, green: 0.6, blue: 1).opacity(pulse ? 0.9 : 0.35), radius: pulse ? 14 : 6)
-            .overlay(RoundedRectangle(cornerRadius: radius + 6, style: .continuous).stroke(.white.opacity(pulse ? 0 : 0.5), lineWidth: 1.5).padding(pulse ? -12 : -3))
+        return Box(radius)
+            .stroke(Color.neon, lineWidth: 3)
+            .shadow(color: Color.neon.opacity(pulse ? 0.9 : 0.35), radius: pulse ? 14 : 6)
+            .overlay(Box(radius + 6).stroke(.white.opacity(pulse ? 0 : 0.5), lineWidth: 1.5).padding(pulse ? -12 : -3))
     }
 }

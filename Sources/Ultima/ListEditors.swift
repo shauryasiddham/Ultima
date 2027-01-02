@@ -54,7 +54,7 @@ struct SnippetEditor: View {
                 .frame(minHeight: 140)
                 .scrollContentBackground(.hidden)
                 .padding(Space.s)
-                .background(RoundedRectangle(cornerRadius: Radius.row).fill(Palette.selection.opacity(0.5)))
+                .background(Box(Radius.row).fill(Palette.selection.opacity(0.5)))
             HStack {
                 Spacer()
                 Button("Cancel") { done(nil) }.keyboardShortcut(.cancelAction)
@@ -127,7 +127,7 @@ struct CustomCommandEditor: View {
                 .frame(minHeight: 150)
                 .scrollContentBackground(.hidden)
                 .padding(Space.s)
-                .background(RoundedRectangle(cornerRadius: Radius.row).fill(Palette.selection.opacity(0.5)))
+                .background(Box(Radius.row).fill(Palette.selection.opacity(0.5)))
             let problems = command.problems
             if problems.isEmpty {
                 Text(Self.examples)
@@ -175,7 +175,7 @@ struct EditableRow: View {
             Spacer()
             Button("Edit", action: edit).buttonStyle(.borderless)
             Button(action: remove) {
-                Image(systemName: "minus.circle.fill").foregroundStyle(Palette.textTertiary)
+                Glyph("minus.circle.fill").foregroundStyle(Palette.textTertiary)
             }
             .buttonStyle(.plain)
         }

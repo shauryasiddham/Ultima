@@ -88,7 +88,9 @@ public final class SearchEngine: ObservableObject {
     /// True while an AI answer is showing in place of the results.
     @Published public private(set) var aiActive = false
 
-    public let services: CommandBarServices
+    public private(set) var services: CommandBarServices
+    /// New names for Ultima's own commands (the assistant was renamed).
+    public func setAppCommands(_ c: [AppCommand]) { services.appCommands = c; rebuildEntries() }
     public var usage: UsageStore { services.usage }
     public let apps = AppIndex()
     private let files = FileSearch()

@@ -20,9 +20,12 @@ public struct IslandShape: Shape {
         set { bottomRadius = newValue.first; shoulder = newValue.second }
     }
 
+    private let look = Look.current
+
     public func path(in rect: CGRect) -> Path {
         let s = max(0, min(shoulder, rect.width / 6, rect.height / 3))
-        let r = max(0, min(bottomRadius, (rect.width - 2 * s) / 2, rect.height - s))
+        let r = max(0, min(bottomRadius * (look == .minimal ? 0.7 : 1), (rect.width - 2 * s) / 2, rect.height - s))
+        if let p = Steps.notch(rect, radius: r, shoulder: s, look: look) { return p }
         let k: CGFloat = 0.56   // close to a circle, slightly softer
         var p = Path()
         p.move(to: CGPoint(x: rect.minX, y: rect.minY))
@@ -204,6 +207,7 @@ struct IslandView: View {
                     }
                 }
                 .frame(width: size.width, height: size.height, alignment: .top)
+                .lookGlow()
                 .clipShape(IslandShape(bottomRadius: radius, shoulder: shoulder))
             }
             .overlay {
@@ -227,7 +231,7 @@ struct IslandView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .animation(Motion.adaptive(Motion.island), value: size)
         // A fresh copy after a Space switch: animations caught mid-switch can't stay stuck (see IslandController).
-        .id(model.redrawToken)
+        .id("\(model.redrawToken) \(appearance.look.rawValue)")
     }
 
     // MARK: Compact (closed)
@@ -240,18 +244,18 @@ struct IslandView: View {
                 case .music:
                     artwork(model.nowPlaying?.artwork, size: 22, radius: 6)
                 case .timer:
-                    Image(systemName: "timer").foregroundStyle(.orange)
+                    Glyph("timer").foregroundStyle(.orange)
                 case .answer:
-                    Image(systemName: "sparkles").foregroundStyle(appearance.gradient)
+                    Glyph("sparkles").foregroundStyle(appearance.gradient)
                 case .activity:
-                    Image(systemName: model.activities.first?.symbol ?? "gearshape.2.fill").foregroundStyle(.blue)
+                    Glyph(model.activities.first?.symbol ?? "gearshape.2.fill").foregroundStyle(.blue)
                 case .event:
-                    Image(systemName: "calendar").foregroundStyle(.red)
+                    Glyph("calendar").foregroundStyle(.red)
                 case .none:
                     EmptyView()
                 }
             }
-            .font(.system(size: 14, weight: .semibold))
+            .uiFont(14, .semibold)
             .frame(width: side, alignment: .leading)
             Spacer(minLength: geometry.width)
             Group {
@@ -261,30 +265,30 @@ struct IslandView: View {
                 case .timer:
                     if let t = model.timers.min(by: { $0.ends < $1.ends }) {
                         Text(DurationText.clock(t.ends.timeIntervalSince(model.now)))
-                            .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                            .uiFont(13, .semibold, digits: true)
                             .foregroundStyle(.orange)
                     }
                 case .answer:
                     if model.answer?.isBusy == true { ProgressView().controlSize(.mini).tint(.white) }
-                    else { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
+                    else { Glyph("checkmark.circle.fill").foregroundStyle(.green) }
                 case .activity:
                     if let p = model.activities.first?.progress { ProgressRing(progress: p) }
                     else { ProgressView().controlSize(.mini).tint(.white) }
                 case .event:
                     if let e = model.nextEvent {
                         Text(e.start <= model.now ? "now" : "in \(max(1, Int(e.start.timeIntervalSince(model.now) / 60)))m")
-                            .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                            .uiFont(12, .semibold, digits: true)
                             .foregroundStyle(.red)
                     }
                 case .none:
                     EmptyView()
                 }
             }
-            .font(.system(size: 13, weight: .semibold))
+            .uiFont(13, .semibold)
             .frame(width: side + (model.compact == .timer || model.compact == .event ? 18 : 0), alignment: .trailing)
         }
         .padding(.horizontal, 12)
-        .foregroundStyle(.white)
+        .foregroundStyle(Color.ink)
     }
 
     // MARK: Toast
@@ -293,9 +297,9 @@ struct IslandView: View {
         HStack(spacing: Space.m) {
             ToastIcon(symbol: t.symbol, tint: t.tint, pulse: t.pulse)
             VStack(alignment: .leading, spacing: 1) {
-                Text(t.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                Text(t.title).uiFont(13, .semibold).lineLimit(1)
                 if let s = t.subtitle {
-                    Text(s).font(.system(size: 11)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+                    Text(s).uiFont(11).foregroundStyle(Color.ink.opacity(0.6)).lineLimit(1)
                 }
             }
             Spacer(minLength: 0)
@@ -307,7 +311,7 @@ struct IslandView: View {
                 LevelRing(value: ring, tint: t.tint == .white || t.tint == .gray ? .green : t.tint)
             }
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(Color.ink)
         .frame(height: 44)
     }
 
@@ -331,7 +335,7 @@ struct IslandView: View {
             Spacer(minLength: 0)
         }
         .padding(.bottom, Layout.bottom)
-        .foregroundStyle(.white)
+        .foregroundStyle(Color.ink)
     }
 
     private var homePage: some View {
@@ -382,10 +386,10 @@ struct IslandView: View {
                 BatteryRing(percent: b.percent, charging: b.charging, onAC: b.onAC)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(Self.batteryHeadline(b, model.batteryDetails))
-                        .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                        .uiFont(13, .semibold, digits: true)
                         .lineLimit(1)
                     Text(Self.batteryHealthLine(model.batteryDetails))
-                        .font(.system(size: 11).monospacedDigit())
+                        .uiFont(11, digits: true)
                         .foregroundStyle(model.batteryDetails?.condition == nil ? .white.opacity(0.6) : .orange)
                         .lineLimit(1)
                 }
@@ -393,8 +397,8 @@ struct IslandView: View {
                 Spacer(minLength: 8)
                 energyList
             } else {
-                Image(systemName: "powerplug.fill").font(.system(size: 18, weight: .semibold)).foregroundStyle(.green)
-                Text("This Mac runs on mains power (no battery)").font(.system(size: 12, weight: .semibold))
+                Glyph("powerplug.fill").uiFont(18, .semibold).foregroundStyle(.green)
+                Text("This Mac runs on mains power (no battery)").uiFont(12, .semibold)
                 Spacer(minLength: 0)
             }
         }
@@ -408,25 +412,25 @@ struct IslandView: View {
     private var energyList: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("USING THE MOST ENERGY")
-                .font(.system(size: 9, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.45))
+                .uiFont(9, .semibold)
+                .foregroundStyle(Color.ink.opacity(0.45))
             if let apps = model.batteryDetails?.topApps {
                 if apps.isEmpty {
-                    Text("Nothing is using much").font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
+                    Text("Nothing is using much").uiFont(11).foregroundStyle(Color.ink.opacity(0.6))
                 }
                 ForEach(apps) { app in
                     HStack(spacing: 6) {
                         if let path = app.iconPath {
                             Image(nsImage: IconCache.shared.icon(forPath: path)).resizable().frame(width: 15, height: 15)
                         } else {
-                            Image(systemName: "app.fill").font(.system(size: 11)).frame(width: 15, height: 15)
+                            Glyph("app.fill").uiFont(11).frame(width: 15, height: 15)
                         }
-                        Text(app.name).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                        Text(app.name).uiFont(11, .semibold).lineLimit(1)
                     }
                     .transition(.opacity)
                 }
             } else {
-                Text("Checking…").font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
+                Text("Checking…").uiFont(11).foregroundStyle(Color.ink.opacity(0.6))
             }
         }
         .frame(width: 168, alignment: .leading)
@@ -471,28 +475,28 @@ struct IslandView: View {
             JarvisLogo(style: appearance.jarvisLogo, voice: model.voice, phase: .answer, colors: [appearance.startColor, appearance.endColor])
                 .frame(width: 30, height: 30)
             Button { model.actions.typeToAssistant() } label: {
-                Text("Ask Jarvis…")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.55))
+                Text("Ask \(Persona.current.name)…")
+                    .uiFont(13, .medium)
+                    .foregroundStyle(Color.ink.opacity(0.55))
                     .lineLimit(1)
                     .padding(.horizontal, 13)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .frame(height: 34)
-                    .background(RoundedRectangle(cornerRadius: 17, style: .circular).fill(.white.opacity(0.1)))
-                    .contentShape(Capsule())
+                    .background(Box(17).fill(.white.opacity(0.1)))
+                    .contentShape(Pill())
             }
             .buttonStyle(IslandPressStyle())
             .focusEffectDisabled()
-            .help("Type to Jarvis")
+            .help("Type to \(Persona.current.name)")
             Button { model.actions.toggleAssistant() } label: {
-                Image(systemName: "mic.fill").font(.system(size: 14, weight: .semibold))
+                Glyph("mic.fill").uiFont(14, .semibold)
                     .frame(width: 34, height: 34)
-                    .background(Circle().fill(appearance.gradient))
-                    .contentShape(Circle())
+                    .background(Dot().fill(appearance.gradient))
+                    .contentShape(Dot())
             }
             .buttonStyle(IslandPressStyle())
             .help(model.actions.assistantHint())
-            .accessibilityLabel("Talk to Jarvis")
+            .accessibilityLabel("Talk to \(Persona.current.name)")
         }
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -502,26 +506,26 @@ struct IslandView: View {
     private var header: some View {
         HStack(spacing: 8) {
             Text(model.now, format: .dateTime.hour().minute())
-                .font(.system(size: 15, weight: .semibold).monospacedDigit())
+                .uiFont(15, .semibold, digits: true)
             Text(model.now, format: .dateTime.weekday(.abbreviated).day().month(.abbreviated))
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.white.opacity(0.55))
+                .uiFont(12, .medium)
+                .foregroundStyle(Color.ink.opacity(0.55))
             Spacer(minLength: geometry.width + 16)
             if let t = model.system.cpu {
                 HStack(spacing: 3) {
-                    Image(systemName: "thermometer.medium").foregroundStyle(TempRing.color(t))
+                    Glyph("thermometer.medium").foregroundStyle(TempRing.color(t))
                     Text("\(Int(t))°").monospacedDigit()
                 }
             }
             if let b = model.battery {
                 HStack(spacing: 4) {
-                    Image(systemName: Self.batterySymbol(b))
+                    Glyph(Self.batterySymbol(b))
                         .foregroundStyle(b.charging || b.onAC ? .green : (b.percent <= 20 ? .red : .white))
                     Text("\(b.percent)%").monospacedDigit()
                 }
             }
         }
-        .font(.system(size: 12, weight: .semibold))
+        .uiFont(12, .semibold)
     }
 
     static func batterySymbol(_ b: IslandModel.BatteryStatus) -> String {
@@ -546,8 +550,8 @@ struct IslandView: View {
                     artwork(np.artwork, size: 84 + CGFloat(appearance.openHeight), radius: 16)
                         .shadow(color: .black.opacity(0.35), radius: 8, y: 4)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(np.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
-                        Text(np.artist).font(.system(size: 12)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+                        Text(np.title).uiFont(14, .semibold).lineLimit(1)
+                        Text(np.artist).uiFont(12).foregroundStyle(Color.ink.opacity(0.6)).lineLimit(1)
                         Spacer(minLength: 0)
                         HStack(spacing: 18) {
                             controlButton("backward.fill") { control(.previous, np.player) }
@@ -561,13 +565,13 @@ struct IslandView: View {
                 }
             } else {
                 HStack(spacing: 12) {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    Box(16)
                         .fill(appearance.gradient.opacity(0.55))
-                        .overlay(Image(systemName: "music.note").font(.system(size: 30, weight: .semibold)).foregroundStyle(.white.opacity(0.9)))
+                        .overlay(Glyph("music.note").uiFont(30, .semibold).foregroundStyle(Color.ink.opacity(0.9)))
                         .frame(width: 84 + CGFloat(appearance.openHeight), height: 84 + CGFloat(appearance.openHeight))
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("Nothing playing").font(.system(size: 14, weight: .semibold))
-                        Text("Music and Spotify show up here").font(.system(size: 11)).foregroundStyle(.white.opacity(0.55))
+                        Text("Nothing playing").uiFont(14, .semibold)
+                        Text("Music and Spotify show up here").uiFont(11).foregroundStyle(Color.ink.opacity(0.55))
                         Spacer(minLength: 0)
                         HStack(spacing: 6) {
                             Button("Music") { Self.openApp("com.apple.Music") }.buttonStyle(IslandButtonStyle())
@@ -600,8 +604,8 @@ struct IslandView: View {
                 TempRing(label: "GPU", value: s.gpu)
                 VStack(alignment: .leading, spacing: 1) {
                     FanGlyph(spinning: (s.fanRPM ?? 0) >= 100)
-                    Text(Self.fanText(s.fanRPM)).font(.system(size: 12, weight: .semibold).monospacedDigit())
-                    Text("fan").font(.system(size: 9, weight: .semibold)).foregroundStyle(.white.opacity(0.5))
+                    Text(Self.fanText(s.fanRPM)).uiFont(12, .semibold, digits: true)
+                    Text("fan").uiFont(9, .semibold).foregroundStyle(Color.ink.opacity(0.5))
                 }
                 Spacer(minLength: 0)
             }
@@ -609,11 +613,11 @@ struct IslandView: View {
                 ForEach([FanProfile.automatic, .balanced, .max], id: \.self) { p in
                     Button { model.actions.setFanProfile(p) } label: {
                         Text(p.title)
-                            .font(.system(size: 10.5, weight: .semibold))
+                            .uiFont(10.5, .semibold)
                             .frame(maxWidth: .infinity)
                             .frame(height: 22)
-                            .background(Capsule().fill(s.profile == p ? AnyShapeStyle(appearance.gradient) : AnyShapeStyle(Color.white.opacity(0.07))))
-                            .contentShape(Capsule())
+                            .background(Pill().fill(s.profile == p ? AnyShapeStyle(appearance.gradient) : AnyShapeStyle(Color.white.opacity(0.07))))
+                            .contentShape(Pill())
                     }
                     .buttonStyle(IslandPressStyle())
                     .help(p == .automatic ? "Apple's automatic fan control" : (s.helperInstalled ? p.explanation : "Needs the fan helper (Settings › Fans)"))
@@ -638,15 +642,15 @@ struct IslandView: View {
             ForEach([5, 15, 25], id: \.self) { m in
                 Button { model.startTimer(seconds: TimeInterval(m * 60), label: "") } label: {
                     HStack(spacing: 5) {
-                        Image(systemName: "timer").foregroundStyle(.orange)
+                        Glyph("timer").foregroundStyle(.orange)
                         Text("\(m) min")
                     }
-                    .font(.system(size: 12, weight: .semibold))
+                    .uiFont(12, .semibold)
                     .padding(.horizontal, 12)
                     .frame(height: 32)
-                    .background(Capsule().fill(Color.white.opacity(0.08)))
-                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.07)))
-                    .contentShape(Capsule())
+                    .background(Pill().fill(Color.white.opacity(0.08)))
+                    .overlay(Pill().strokeBorder(Color.white.opacity(0.07)))
+                    .contentShape(Pill())
                 }
                 .buttonStyle(IslandPressStyle())
                 .help("Start a \(m)-minute timer")
@@ -657,7 +661,7 @@ struct IslandView: View {
     private var actionsRow: some View {
         HStack(spacing: 8) {
             quickAction("magnifyingglass", "Open the command bar") { model.close(); model.actions.openCommandBar() }
-            quickAction("waveform", "Talk to Jarvis") { model.actions.toggleAssistant() }
+            quickAction("waveform", "Talk to \(Persona.current.name)") { model.actions.toggleAssistant() }
             quickAction("circle.lefthalf.filled", "Switch light / dark mode") { model.actions.toggleDarkMode() }
             quickAction("lock.fill", "Lock screen") { model.close(); model.actions.lockScreen() }
         }
@@ -665,12 +669,12 @@ struct IslandView: View {
 
     private func quickAction(_ symbol: String, _ help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 13, weight: .semibold))
+            Glyph(symbol)
+                .uiFont(13, .semibold)
                 .frame(width: 34, height: 34)
-                .background(Circle().fill(Color.white.opacity(0.08)))
-                .overlay(Circle().strokeBorder(Color.white.opacity(0.07)))
-                .contentShape(Circle())
+                .background(Dot().fill(Color.ink.opacity(0.08)))
+                .overlay(Dot().strokeBorder(Color.white.opacity(0.07)))
+                .contentShape(Dot())
         }
         .buttonStyle(IslandPressStyle())
         .help(help)
@@ -681,16 +685,16 @@ struct IslandView: View {
     private func timerRow(_ t: IslandModel.IslandTimer) -> some View {
         let remaining = t.ends.timeIntervalSince(model.now)
         return HStack(spacing: 12) {
-            Image(systemName: "timer").font(.system(size: 16, weight: .semibold)).foregroundStyle(.orange)
+            Glyph("timer").uiFont(16, .semibold).foregroundStyle(.orange)
             VStack(alignment: .leading, spacing: 6) {
-                Text(t.label).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                Text(t.label).uiFont(12, .semibold).lineLimit(1)
                 IslandBar(value: 1 - remaining / max(1, t.total), color: .orange)
             }
             Text(DurationText.clock(remaining))
-                .font(.system(size: 18, weight: .semibold).monospacedDigit())
+                .uiFont(18, .semibold, digits: true)
                 .foregroundStyle(.orange)
-            Button { model.cancelTimer(t.id) } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 15)) }
-                .buttonStyle(.plain).foregroundStyle(.white.opacity(0.45))
+            Button { model.cancelTimer(t.id) } label: { Glyph("xmark.circle.fill").uiFont(15) }
+                .buttonStyle(.plain).foregroundStyle(Color.ink.opacity(0.45))
         }
         .padding(.horizontal, 14)
         .frame(maxHeight: .infinity)
@@ -699,12 +703,12 @@ struct IslandView: View {
 
     private func activityRow(_ a: IslandModel.Activity) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: a.symbol).font(.system(size: 16, weight: .semibold)).foregroundStyle(.blue)
+            Glyph(a.symbol).uiFont(16, .semibold).foregroundStyle(.blue)
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Text(a.title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                    Text(a.title).uiFont(12, .semibold).lineLimit(1)
                     Spacer()
-                    if let d = a.detail { Text(d).font(.system(size: 11).monospacedDigit()).foregroundStyle(.white.opacity(0.55)) }
+                    if let d = a.detail { Text(d).uiFont(11, digits: true).foregroundStyle(Color.ink.opacity(0.55)) }
                 }
                 if let p = a.progress {
                     IslandBar(value: p, color: .blue)
@@ -720,13 +724,13 @@ struct IslandView: View {
 
     private func eventRow(_ e: IslandModel.Event) -> some View {
         HStack(spacing: 12) {
-            RoundedRectangle(cornerRadius: 2).fill(Color(nsColor: e.color ?? .systemRed)).frame(width: 4, height: 28)
+            Box(2).fill(Color(nsColor: e.color ?? .systemRed)).frame(width: 4, height: 28)
             VStack(alignment: .leading, spacing: 1) {
-                Text(e.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                Text(eventTime(e)).font(.system(size: 11)).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+                Text(e.title).uiFont(13, .semibold).lineLimit(1)
+                Text(eventTime(e)).uiFont(11).foregroundStyle(Color.ink.opacity(0.6)).lineLimit(1)
             }
             Spacer()
-            Image(systemName: "calendar").foregroundStyle(.white.opacity(0.4))
+            Glyph("calendar").foregroundStyle(Color.ink.opacity(0.4))
         }
         .padding(.horizontal, 14)
         .frame(maxHeight: .infinity)
@@ -746,7 +750,7 @@ struct IslandView: View {
 
     private func controlButton(_ symbol: String, size: CGFloat = 15, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: size, weight: .semibold)).frame(width: 26, height: 26).contentShape(Rectangle())
+            Glyph(symbol).uiFont(size, .semibold).frame(width: 26, height: 26).contentShape(Rectangle())
         }
         .buttonStyle(IslandPressStyle())
     }
@@ -755,11 +759,11 @@ struct IslandView: View {
         if let image {
             Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
                 .frame(width: size, height: size)
-                .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+                .clipShape(Box(radius))
         } else {
-            RoundedRectangle(cornerRadius: radius, style: .continuous)
+            Box(radius)
                 .fill(LinearGradient(colors: [Color.pink, Color.purple], startPoint: .topLeading, endPoint: .bottomTrailing))
-                .overlay(Image(systemName: "music.note").font(.system(size: size * 0.42, weight: .semibold)).foregroundStyle(.white))
+                .overlay(Glyph("music.note").uiFont(size * 0.42, .semibold).foregroundStyle(Color.ink))
                 .frame(width: size, height: size)
         }
     }
@@ -768,11 +772,7 @@ struct IslandView: View {
 extension View {
     /// A soft frosted card inside the open island.
     func islandCard(radius: CGFloat = 18) -> some View {
-        background(
-            RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .fill(Color.white.opacity(0.07))
-                .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
-        )
+        lookCard(radius: radius)
     }
 }
 
@@ -786,16 +786,16 @@ struct BatteryRing: View {
 
     var body: some View {
         ZStack {
-            Circle().stroke(Color.white.opacity(0.12), lineWidth: 4.5)
-            Circle().trim(from: 0, to: max(0.02, Double(percent) / 100))
+            Dot(ring: true).stroke(Color.white.opacity(0.12), lineWidth: 4.5)
+            Dot(ring: true).trim(from: 0, to: max(0.02, Double(percent) / 100))
                 .stroke(tint, style: StrokeStyle(lineWidth: 4.5, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .shadow(color: tint.opacity(0.5), radius: 3)
             VStack(spacing: -1) {
                 if charging {
-                    Image(systemName: "bolt.fill").font(.system(size: 9, weight: .bold)).foregroundStyle(tint)
+                    Glyph("bolt.fill").uiFont(9, .bold).foregroundStyle(tint)
                 }
-                Text("\(percent)%").font(.system(size: 12, weight: .bold, design: .rounded).monospacedDigit())
+                Text("\(percent)%").uiFont(12, .bold, rounded: true, digits: true)
             }
         }
         .frame(width: 50, height: 50)
@@ -812,8 +812,8 @@ struct AnswerCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Image(systemName: "sparkles").foregroundStyle(accent)
-                Text(service.task?.title ?? "Answer").font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                Glyph("sparkles").foregroundStyle(accent)
+                Text(service.task?.title ?? "Answer").uiFont(12, .semibold).lineLimit(1)
                 Spacer()
                 if service.isBusy { ProgressView().controlSize(.mini).tint(.white) }
                 Button("Copy") {
@@ -823,13 +823,13 @@ struct AnswerCard: View {
                 }
                 .buttonStyle(IslandButtonStyle())
                 .disabled(service.text.isEmpty)
-                Button { service.cancel(); dismiss() } label: { Image(systemName: "xmark.circle.fill") }
-                    .buttonStyle(.plain).foregroundStyle(.white.opacity(0.5))
+                Button { service.cancel(); dismiss() } label: { Glyph("xmark.circle.fill") }
+                    .buttonStyle(.plain).foregroundStyle(Color.ink.opacity(0.5))
             }
             ScrollView {
                 Text(answerText)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.white.opacity(0.88))
+                    .uiFont(12)
+                    .foregroundStyle(Color.ink.opacity(0.88))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled)
             }
@@ -856,14 +856,14 @@ struct TempRing: View {
         let v = value ?? 0
         let fraction = value == nil ? 0 : min(1, max(0.04, (v - 25) / 75))
         ZStack {
-            Circle().stroke(Color.white.opacity(0.12), lineWidth: 4)
-            Circle()
+            Dot(ring: true).stroke(Color.white.opacity(0.12), lineWidth: 4)
+            Dot(ring: true)
                 .trim(from: 0, to: fraction)
                 .stroke(Self.color(v), style: StrokeStyle(lineWidth: 4, lineCap: .round))
                 .rotationEffect(.degrees(-90))
             VStack(spacing: -1) {
-                Text(value.map { "\(Int($0.rounded()))°" } ?? "—").font(.system(size: 12, weight: .bold).monospacedDigit())
-                Text(label).font(.system(size: 8, weight: .semibold)).foregroundStyle(.white.opacity(0.5))
+                Text(value.map { "\(Int($0.rounded()))°" } ?? "—").uiFont(12, .bold, digits: true)
+                Text(label).uiFont(8, .semibold).foregroundStyle(Color.ink.opacity(0.5))
             }
         }
         .frame(width: 46, height: 46)
@@ -875,8 +875,8 @@ struct FanGlyph: View {
     @State private var angle = 0.0
 
     var body: some View {
-        Image(systemName: "fan.fill")
-            .font(.system(size: 15, weight: .semibold))
+        Glyph("fan.fill")
+            .uiFont(15, .semibold)
             .foregroundStyle(.cyan)
             .rotationEffect(.degrees(angle))
             .onAppear { spin(spinning) }
@@ -898,8 +898,8 @@ struct IslandBar: View {
     var body: some View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.white.opacity(0.12))
-                Capsule().fill(color).frame(width: max(4, g.size.width * min(1, max(0, value))))
+                Pill().fill(Color.white.opacity(0.12))
+                Pill().fill(color).frame(width: max(4, g.size.width * min(1, max(0, value))))
             }
         }
         .frame(height: 4)
@@ -914,7 +914,7 @@ struct Waveform: View {
     var body: some View {
         HStack(spacing: 2) {
             ForEach(0..<4, id: \.self) { i in
-                Capsule()
+                Pill()
                     .fill(LinearGradient(colors: colors, startPoint: .bottom, endPoint: .top))
                     .frame(width: 3, height: playing ? (phase ? [10, 16, 7, 13][i] : [14, 6, 15, 8][i]) : 3)
             }
@@ -933,8 +933,8 @@ struct ProgressRing: View {
     let progress: Double
     var body: some View {
         ZStack {
-            Circle().stroke(Color.white.opacity(0.2), lineWidth: 2.5)
-            Circle().trim(from: 0, to: progress).stroke(Color.blue, style: StrokeStyle(lineWidth: 2.5, lineCap: .round)).rotationEffect(.degrees(-90))
+            Dot(ring: true).stroke(Color.white.opacity(0.2), lineWidth: 2.5)
+            Dot(ring: true).trim(from: 0, to: progress).stroke(Color.blue, style: StrokeStyle(lineWidth: 2.5, lineCap: .round)).rotationEffect(.degrees(-90))
         }
         .frame(width: 16, height: 16)
     }
@@ -944,15 +944,28 @@ struct IslandButtonStyle: ButtonStyle {
     var prominent = false
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 11, weight: .semibold))
+        let down = configuration.isPressed, look = Look.current
+        // Prominent buttons are white, or filled with the theme colour in the looks that are about colour.
+        let themed = look == .pixel || look == .terminal || look == .fancy
+        return configuration.label
+            .uiFont(11, .semibold)
             .padding(.horizontal, 11)
             .padding(.vertical, 5)
-            .background(Capsule().fill(prominent ? Color.white.opacity(configuration.isPressed ? 0.75 : 0.92)
-                                                 : Color.white.opacity(configuration.isPressed ? 0.25 : 0.14)))
-            .foregroundStyle(prominent ? Color.black : Color.white)
-            .scaleEffect(configuration.isPressed ? 0.94 : 1)
-            .animation(Motion.snappy, value: configuration.isPressed)
+            .background {
+                if prominent && themed {
+                    Pill().fill(Theme.gradient(look == .terminal ? .neon : Theme.startColor, Theme.endColor)).opacity(down ? 0.75 : 1)
+                } else {
+                    Pill().fill(prominent ? Color.white.opacity(down ? 0.75 : 0.92) : Color.ink.opacity(down ? 0.25 : (look == .terminal ? 0.06 : 0.14)))
+                }
+            }
+            .overlay {
+                if look == .fancy || look == .terminal || look == .pixel {
+                    Pill().strokeBorder(look == .terminal ? Color.neon.opacity(0.6) : Color.white.opacity(look == .pixel ? 0.5 : 0.22), lineWidth: look == .pixel ? 2 : 1)
+                }
+            }
+            .foregroundStyle(prominent && (!themed || look == .terminal) ? Color.black : Color.ink)
+            .scaleEffect(down ? 0.94 : 1)
+            .animation(Motion.snappy, value: down)
     }
 }
 
@@ -964,13 +977,13 @@ struct LevelRing: View {
 
     var body: some View {
         ZStack {
-            Circle().stroke(Color.white.opacity(0.15), lineWidth: 3.5)
-            Circle().trim(from: 0, to: shown)
+            Dot(ring: true).stroke(Color.white.opacity(0.15), lineWidth: 3.5)
+            Dot(ring: true).trim(from: 0, to: shown)
                 .stroke(tint, style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .shadow(color: tint.opacity(0.6), radius: 3)
             Text("\(Int((value * 100).rounded()))")
-                .font(.system(size: 11, weight: .bold).monospacedDigit())
+                .uiFont(11, .bold, digits: true)
                 .foregroundStyle(tint)
         }
         .frame(width: 34, height: 34)
@@ -982,7 +995,7 @@ struct LevelRing: View {
 struct IslandPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .foregroundStyle(.white)
+            .foregroundStyle(Color.ink)
             .scaleEffect(configuration.isPressed ? 0.9 : 1)
             .opacity(configuration.isPressed ? 0.8 : 1)
             .animation(Motion.snappy, value: configuration.isPressed)
@@ -1070,16 +1083,16 @@ struct ToastIcon: View {
         ZStack {
             if pulse {
                 ForEach(0..<2, id: \.self) { i in
-                    Circle()
+                    Dot(ring: true)
                         .stroke(tint.opacity(0.7), lineWidth: 1.5)
                         .scaleEffect(wave ? 1.9 : 0.9)
                         .opacity(wave ? 0 : 0.9)
                         .animation(.easeOut(duration: 1.3).delay(Double(i) * 0.35).repeatCount(2, autoreverses: false), value: wave)
                 }
             }
-            Circle().fill(tint.opacity(0.2))
-            Image(systemName: symbol)
-                .font(.system(size: 16, weight: .semibold))
+            Dot().fill(tint.opacity(0.2))
+            Glyph(symbol)
+                .uiFont(16, .semibold)
                 .foregroundStyle(tint)
                 .symbolEffect(.bounce, value: landed)
         }

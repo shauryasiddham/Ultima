@@ -48,6 +48,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             defaults.removeObject(forKey: "commandBarStyle")
             defaults.set(true, forKey: "commandBarStyleReset151")
         }
+        Fonts.register()
+        applyLook()
+        island.appearance.onLook = { [weak self] in self?.applyLook() }
         if preferences.clipboardHistory { clipboard.start() }
 
         var hooks = IslandHooks()
@@ -81,6 +84,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         jarvis = Assistant(model: model, controls: controls)
         jarvis.allowPrompts = !DevHooks.isActive
+        if !DevHooks.isActive { PersonaSwitch.introduceUltron(jarvis: jarvis, appearance: island.appearance) }
+        jarvis.$persona.removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] _ in
+            guard let self else { return }
+            self.commandBar.engine.setAppCommands(self.appCommands())
+        }.store(in: &cancellables)
         jarvis.setShowIsland { [weak self] page in self?.openIsland(page: page) }
 
         let showQuit: (AutoQuitManager.Event) -> Void = { [weak self] event in
@@ -127,6 +135,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         showSettings()
         return false
+    }
+
+    /// Looks that only work on black turn the whole app dark; the others follow the Mac.
+    private func applyLook() {
+        NSApp.appearance = Look.current.isDark ? NSAppearance(named: .darkAqua) : nil
     }
 
     /// Re-registers the global shortcut. Returns false if another app already owns it.
@@ -271,11 +284,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Ultima's own actions in the command bar (they used to live in the menu bar icon).
     private func appCommands() -> [AppCommand] {
         [
-            AppCommand(id: "jarvis", title: "Talk to Jarvis", subtitle: "Or hold your talk key anywhere", symbol: "waveform",
-                       tint: .purple, keywords: ["assistant", "siri", "voice", "ai", "ask"]) { [weak self] in
+            AppCommand(id: "jarvis", title: "Talk to \(Persona.current.name)", subtitle: "Or hold your talk key anywhere", symbol: "waveform",
+                       tint: .purple, keywords: ["jarvis", "ultron", "assistant", "siri", "voice", "ai", "ask"]) { [weak self] in
                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self?.jarvis.startListening() } },
-            AppCommand(id: "typejarvis", title: "Type to Jarvis", subtitle: "Or tap your talk key twice", symbol: "keyboard",
-                       tint: .purple, keywords: ["jarvis", "assistant", "text", "write", "chat", "ask"]) { [weak self] in
+            AppCommand(id: "typejarvis", title: "Type to \(Persona.current.name)", subtitle: "Or tap your talk key twice", symbol: "keyboard",
+                       tint: .purple, keywords: ["jarvis", "ultron", "assistant", "text", "write", "chat", "ask"]) { [weak self] in
                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self?.jarvis.startTyping() } },
             AppCommand(id: "settings", title: "Ultima Settings", subtitle: "Change shortcuts, the island, fans and more", symbol: "gearshape.fill",
                        tint: .gray, keywords: ["preferences", "options", "ultima"]) { [weak self] in self?.showSettings() },

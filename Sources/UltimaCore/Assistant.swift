@@ -141,7 +141,7 @@ public enum ActionCatalog {
         Spec(name: "save_card", args: "format picture|pdf", summary: "Save the card on screen to Downloads", risky: false),
         Spec(name: "close_card", args: "", summary: "Close the card on screen", risky: false),
         Spec(name: "remind", args: "text (what to say when it's due), at (YYYY-MM-DD HH:MM), every (optional: day|weekday|week|month|hour|N minutes|N hours|N days|monday, thursday)", summary: "Set a reminder, once or repeating", risky: false),
-        Spec(name: "routine", args: "task (the full request to carry out each time), at (YYYY-MM-DD HH:MM of the first time), every (as in remind)", summary: "Schedule a job for Jarvis to do by himself, such as a news summary every weekday at 8", risky: false),
+        Spec(name: "routine", args: "task (the full request to carry out each time), at (YYYY-MM-DD HH:MM of the first time), every (as in remind)", summary: "Schedule a job for you to do yourself, such as a news summary every weekday at 8", risky: false),
         Spec(name: "list_reminders", args: "", summary: "Show all reminders and routines", risky: false),
         Spec(name: "cancel_reminder", args: "text (words from it, or all)", summary: "Cancel a reminder or routine", risky: false),
         Spec(name: "set_app", args: "kind \(MyApps.kinds.map(\.id).joined(separator: "|")), app", summary: "Remember which app the user wants for a kind of job", risky: false),
@@ -369,14 +369,14 @@ public enum QuickIntent {
         t = t.replacingOccurrences(of: "wi-fi", with: "wifi")
         t = t.split(separator: " ").joined(separator: " ")
         while t.hasSuffix(".") { t.removeLast() }
-        let lead = ["hey jarvis ", "ok jarvis ", "jarvis ", "hey ", "please ", "can you ", "could you ", "would you ", "will you ",
+        let lead = Persona.calls.flatMap { ["hey \($0) ", "ok \($0) ", "\($0) "] } + ["hey ", "please ", "can you ", "could you ", "would you ", "will you ",
                     "i want you to ", "i'd like you to ", "go ahead and ", "just "]
         var changed = true
         while changed {
             changed = false
             for p in lead where t.hasPrefix(p) { t.removeFirst(p.count); changed = true }
         }
-        for s in [" please", " for me", " jarvis", " thanks", " thank you", " now"] where t.hasSuffix(s) { t.removeLast(s.count) }
+        for s in [" please", " for me", " thanks", " thank you", " now"] + Persona.calls.map({ " " + $0 }) where t.hasSuffix(s) { t.removeLast(s.count) }
         return t.trimmingCharacters(in: .whitespaces)
     }
 

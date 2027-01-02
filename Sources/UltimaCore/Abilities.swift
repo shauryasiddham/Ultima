@@ -340,7 +340,7 @@ public struct Card: Codable, Equatable, Identifiable, Sendable {
     public init?(_ object: Any?) {
         guard let d = object as? [String: Any], let blocks = d["blocks"] as? [[String: Any]], !blocks.isEmpty,
               let data = try? JSONSerialization.data(withJSONObject: d), let s = String(data: data, encoding: .utf8) else { return nil }
-        self.init(title: (d["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Jarvis", json: s)
+        self.init(title: (d["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? Persona.current.name, json: s)
     }
 
     /// Claude's {"say":…,"card":{…}}. Either part may be missing.

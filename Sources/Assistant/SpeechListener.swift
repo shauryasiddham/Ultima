@@ -31,13 +31,13 @@ final class SpeechListener {
     static func requestAccess(_ done: @escaping (Access) -> Void) {
         AVCaptureDevice.requestAccess(for: .audio) { mic in
             guard mic else {
-                DispatchQueue.main.async { done(.denied("Jarvis needs the microphone. Allow it in System Settings › Privacy & Security › Microphone.")) }
+                DispatchQueue.main.async { done(.denied("\(Persona.current.name) needs the microphone. Allow it in System Settings › Privacy & Security › Microphone.")) }
                 return
             }
             SFSpeechRecognizer.requestAuthorization { status in
                 DispatchQueue.main.async {
                     status == .authorized ? done(.granted)
-                        : done(.denied("Jarvis needs Speech Recognition. Allow it in System Settings › Privacy & Security › Speech Recognition."))
+                        : done(.denied("\(Persona.current.name) needs Speech Recognition. Allow it in System Settings › Privacy & Security › Speech Recognition."))
                 }
             }
         }

@@ -22,7 +22,7 @@ final class ScreenAgent {
     private(set) var lastSteps: [String] = []
 
     static let instructions = """
-    You operate the user's Mac for them through Jarvis. Each turn you get the app in front as a list: lines like \
+    You operate the user's Mac for them through Ultima. Each turn you get the app in front as a list: lines like \
     [12] button "New Document" can be used by number; lines starting with - are plain text you can only read.
     Your whole reply is always one JSON object, starting with { and ending with }, like this:
     {"say":"a few words on what you're doing","steps":[...],"done":false}

@@ -33,7 +33,7 @@ public struct GlassBackground: NSViewRepresentable {
 public struct PanelSurface: ViewModifier {
     var radius: CGFloat
     public func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let shape = Box(radius)
         content
             .background(GlassBackground(.popover))
             .clipShape(shape)
@@ -62,7 +62,7 @@ public struct Keycap: View {
             .foregroundStyle(Palette.textSecondary)
             .padding(.horizontal, 5)
             .frame(minWidth: 20, minHeight: 18)
-            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Palette.keycapFill))
+            .background(Box(5).fill(Palette.keycapFill))
     }
 }
 
@@ -115,7 +115,7 @@ public struct PrimaryButtonStyle: ButtonStyle {
             .padding(.horizontal, Space.xl)
             .padding(.vertical, Space.s + 2)
             .background(
-                RoundedRectangle(cornerRadius: Radius.medium, style: .continuous)
+                Box(Radius.medium)
                     .fill(Palette.accent)
             )
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
@@ -132,7 +132,7 @@ public struct QuietButtonStyle: ButtonStyle {
             .padding(.horizontal, Space.l)
             .padding(.vertical, Space.s)
             .background(
-                RoundedRectangle(cornerRadius: Radius.medium, style: .continuous)
+                Box(Radius.medium)
                     .fill(configuration.isPressed ? Palette.selection : .clear)
             )
     }
@@ -151,13 +151,12 @@ public struct SymbolTile: View {
         self.size = size
     }
     public var body: some View {
-        RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
-            .fill(tint.gradient)
+        TileSurface(colors: [tint.opacity(0.82), tint], radius: size * 0.26)
             .frame(width: size, height: size)
             .overlay(
-                Image(systemName: symbol)
-                    .font(.system(size: size * 0.5, weight: .semibold))
-                    .foregroundStyle(.white)
+                Glyph(symbol)
+                    .uiFont(size * 0.5, .semibold)
+                    .foregroundStyle(Look.current == .terminal ? Color.neon : .white)
             )
     }
 }

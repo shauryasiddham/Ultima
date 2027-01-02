@@ -30,32 +30,32 @@ public enum Radius {
 // MARK: - Type scale (SF Pro via system fonts)
 
 public enum Typography {
-    public static let display = Font.system(size: 30, weight: .semibold, design: .default)
-    public static let title = Font.system(size: 20, weight: .semibold)
-    public static let headline = Font.system(size: 15, weight: .semibold)
-    public static let searchField = Font.system(size: 22, weight: .regular)
-    public static let answer = Font.system(size: 26, weight: .medium, design: .rounded).monospacedDigit()
-    public static let body = Font.system(size: 13.5)
-    public static let rowTitle = Font.system(size: 14, weight: .regular)
-    public static let rowTitleEmphasis = Font.system(size: 14, weight: .semibold)
-    public static let rowSubtitle = Font.system(size: 12)
-    public static let caption = Font.system(size: 11.5, weight: .medium)
-    public static let sectionHeader = Font.system(size: 11, weight: .semibold)
-    public static let keycap = Font.system(size: 11, weight: .medium, design: .rounded)
+    // Worked out each time, because the font depends on the look (Settings › Look).
+    public static var display: Font { .ui(30, .semibold) }
+    public static var title: Font { .ui(20, .semibold) }
+    public static var headline: Font { .ui(15, .semibold) }
+    public static var searchField: Font { .ui(22) }
+    public static var answer: Font { .ui(26, .medium, rounded: true).monospacedDigit() }
+    public static var body: Font { .ui(13.5) }
+    public static var rowTitle: Font { .ui(14) }
+    public static var rowTitleEmphasis: Font { .ui(14, .semibold) }
+    public static var rowSubtitle: Font { .ui(12) }
+    public static var caption: Font { .ui(11.5, .medium) }
+    public static var sectionHeader: Font { .ui(11, .semibold) }
+    public static var keycap: Font { .ui(11, .medium, rounded: true) }
     public static let mono = Font.system(size: 12.5, design: .monospaced)
 }
 
 // MARK: - Color
 
 public enum Palette {
-    /// Ultima's signature tint: a calm indigo that reads well on both light and dark glass.
-    public static let accent = Color(light: .init(red: 0.33, green: 0.36, blue: 0.95, alpha: 1),
-                                     dark: .init(red: 0.52, green: 0.55, blue: 1.0, alpha: 1))
-    public static let accentSoft = accent.opacity(0.16)
+    /// The theme colour, made readable on light and on dark.
+    public static var accent: Color { Color(light: Theme.accent(dark: false), dark: Theme.accent(dark: true)) }
+    public static var accentSoft: Color { accent.opacity(0.16) }
 
-    public static let textPrimary = Color.primary
-    public static let textSecondary = Color.secondary
-    public static let textTertiary = Color(nsColor: .tertiaryLabelColor)
+    public static var textPrimary: Color { Look.current == .terminal ? .ink : .primary }
+    public static var textSecondary: Color { Look.current == .terminal ? .ink.opacity(0.68) : .secondary }
+    public static var textTertiary: Color { Look.current == .terminal ? .ink.opacity(0.5) : Color(nsColor: .tertiaryLabelColor) }
 
     /// Row highlight in lists (selection glides between rows).
     public static let selection = Color(light: .init(white: 0, alpha: 0.075),
@@ -108,7 +108,11 @@ public enum Motion {
     /// Panels appearing, layout changes.
     public static let smooth = Animation.spring(response: 0.36, dampingFraction: 0.9)
     /// The Dynamic Island's morph. Settings › Island › Motion swaps it (smooth, bouncy or snappy).
-    public static var island = Animation.spring(duration: 0.5, bounce: 0.16)
+    public static var island: Animation {
+        get { Look.current == .fancy ? chosen.speed(0.82) : chosen }
+        set { chosen = newValue }
+    }
+    private static var chosen = Animation.spring(duration: 0.5, bounce: 0.16)
     /// Content inside the island (sliders, numbers, rows): quick and never bouncy.
     public static let content = Animation.spring(duration: 0.32, bounce: 0)
     /// Fades for content swaps.

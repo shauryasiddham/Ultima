@@ -2,7 +2,7 @@
 <html><head><meta charset="utf-8">
 <!-- Jarvis's cards: draws a card (JSON from Claude) as diagrams, charts, quizzes… Nothing here can reach the
      internet, and nothing inside a card can run code: only the one script below, unlocked by a fresh nonce. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-__NONCE__'; img-src data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-__NONCE__'; img-src data:; font-src data:">
 <style>
 :root{color-scheme:dark;--bg:#191919;--panel:#232323;--line:#303030;--axis:#474747;--ink:#efefef;--ink2:#a6a6a6;--a:#338ced;--b:#9887ef;
 --s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--s5:#e24d8b;--s6:#0aac23;--s7:#9887ef;--s8:#eb6263;--good:#0aac23;--bad:#dc3c3d}
@@ -35,7 +35,7 @@ td{padding:7px 12px 7px 0;border-bottom:1px solid var(--line);vertical-align:top
 .steps{list-style:none;padding:0;counter-reset:n}.steps li{counter-increment:n;position:relative;padding:0 0 10px 34px;margin:0}
 .steps li:before{content:counter(n);position:absolute;left:0;top:-1px;width:23px;height:23px;border-radius:50%;background:var(--panel);font-size:12px;font-weight:600;text-align:center;line-height:23px}
 .q{background:var(--panel);border-radius:14px;padding:14px 16px;margin-bottom:10px}.q>b{display:block;font-weight:600;margin-bottom:10px}
-button{font:inherit;color:inherit;background:#2f2f2f;border:1px solid transparent;border-radius:9px;padding:8px 12px;cursor:default}
+button{font:inherit;color:inherit;background:var(--button,#2f2f2f);border:1px solid transparent;border-radius:9px;padding:8px 12px;cursor:default}
 button:hover{background:#3a3a3a}button:focus-visible{outline:2px solid var(--a)}
 .q button{display:block;width:100%;text-align:left;margin:6px 0}
 .q button.right{border-color:var(--good);background:#16301a}.q button.wrong{border-color:var(--bad);background:#391c1c}
@@ -57,6 +57,14 @@ details{margin-top:8px;color:var(--ink2);font-size:12.5px}summary{cursor:default
 .src a{color:var(--ink);text-decoration:none;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.src a:hover{text-decoration:underline}
 .acts{display:flex;gap:8px}.acts button:first-child{background:var(--a);color:#fff}
 .draw svg{width:100%;height:auto}
+/* The looks from Settings. Chart colours stay the same in all of them, because they were checked for colour blindness. */
+body.pixel,body.terminal{--panel:#16161f;--button:#20202c;--line:#30303d}body.terminal{--panel:#0c1110;--button:#131a18;--line:#26302d}
+body.pixel{font-family:"Pixelify Sans",system-ui;font-size:15px;-webkit-font-smoothing:none}body.terminal{font-family:ui-monospace,Menlo,monospace;font-size:13px}
+body.fancy{font-family:ui-rounded,-apple-system,system-ui;background:radial-gradient(120% 90% at 0 0,color-mix(in srgb,var(--a) 20%,transparent),transparent 60%) fixed var(--bg)}
+body.pixel .stat,body.pixel .q,body.pixel .maths,body.pixel .stage,body.pixel .diff,body.pixel button,body.pixel .tip,body.pixel code,body.pixel .steps li:before,body.pixel .ev:before,body.pixel .legend i,
+body.terminal .stat,body.terminal .q,body.terminal .maths,body.terminal .stage,body.terminal .diff,body.terminal button,body.terminal .tip,body.terminal code,body.terminal .steps li:before,body.terminal .legend i{border-radius:0}
+body.pixel .stat,body.pixel .q,body.pixel .maths{border:2px solid #4a4a5c}body.terminal .stat,body.terminal .q,body.terminal .maths{border:1px solid color-mix(in srgb,var(--a) 45%,transparent)}
+body.pixel h3,body.terminal h3,body.fancy h3{color:var(--a)}body.minimal .stat,body.minimal .q,body.minimal .maths{background:none;border:1px solid var(--line)}
 ::-webkit-scrollbar{width:8px;height:8px}::-webkit-scrollbar-thumb{background:#444;border-radius:4px}::-webkit-scrollbar-track{background:transparent}
 .bad{color:var(--ink2)}
 </style></head>
@@ -360,6 +368,13 @@ function render(anim){
   const src=(card.sources||[]).filter(s=>/^https?:\/\//.test(s.url||""));
   if(src.length){const d=$("div","src","Sources");for(const s of src.slice(0,8)){const a=$("a","",esc(s.title||s.url));a.href="#";a.onclick=e=>{e.preventDefault();say("open",s.url)};d.append(a)}root.append(d)}
   size();
+}
+// The look chosen in Settings: its name, paper colour, theme colour and, for the pixel look, its font.
+async function dress(look,bg,a,font){
+  document.body.className=look
+  const r=document.documentElement.style;r.setProperty('--bg',bg)
+  if(look!=='classic')r.setProperty('--a',a);else r.removeProperty('--a')
+  if(font&&![...document.fonts].some(f=>f.family.includes('Pixelify'))){try{const f=new FontFace('Pixelify Sans','url(data:font/ttf;base64,'+font+')',{weight:'400 700'});await f.load();document.fonts.add(f)}catch(e){}}
 }
 function show(c){card=c;render(true)}
 // Saved pictures carry the title, which normally sits in the window's own bar.

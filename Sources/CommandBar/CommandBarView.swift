@@ -32,6 +32,7 @@ struct CommandBarView: View {
         Group {
             if presenter.island { islandBody } else { classicBody }
         }
+        .id(presenter.look)
         .onChange(of: presenter.focusToken) {
             fieldFocused = true
             lastMouse = NSEvent.mouseLocation   // ignore the cursor until it actually moves
@@ -72,32 +73,18 @@ struct CommandBarView: View {
     private var classicBody: some View {
         let open = presenter.isVisible
         let accent = presenter.accent
-        let glow = accent.first ?? .purple
-        let shape = RoundedRectangle(cornerRadius: Radius.panel + 4, style: .continuous)
+        let shape = Box(Radius.panel + 4)
         return ZStack(alignment: .top) {
-            // The glass, sized to the measured content so height changes glide instead of jumping.
-            GlassBackground(.popover)
-                .overlay {
-                    // A faint wash of the island colours across the top of the glass.
-                    LinearGradient(colors: [glow.opacity(0.10), .clear], startPoint: .top, endPoint: .center)
-                }
-                .clipShape(shape)
-                .overlay {
-                    // Light catching the top edge, fading down the sides.
-                    shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.45), .white.opacity(0.08), .white.opacity(0.04)],
-                                                      startPoint: .top, endPoint: .bottom), lineWidth: 1)
-                }
-                .overlay { shape.stroke(Color.black.opacity(0.22), lineWidth: 0.5) }
+            // The panel itself, sized to the measured content so height changes glide instead of jumping.
+            PanelBackdrop(shape: shape, colors: accent)
                 .frame(width: CommandPanel.cardWidth, height: contentHeight)
-                .shadow(color: .black.opacity(0.16), radius: 6, y: 3)
-                .shadow(color: .black.opacity(0.26), radius: 34, y: 20)
-                .shadow(color: glow.opacity(0.20), radius: 48, y: 16)
             card(width: CommandPanel.cardWidth)
                 .fixedSize(horizontal: false, vertical: true)
                 .background(GeometryReader { g in
                     Color.clear.preference(key: CardHeightKey.self, value: g.size.height)
                 })
                 .frame(width: CommandPanel.cardWidth, height: contentHeight, alignment: .top)
+                .lookGlow(0.7)
                 .clipShape(shape)
                 .blur(radius: open ? 0 : 8)   // only the content: blurring the glass would break its vibrancy
         }
@@ -123,6 +110,10 @@ struct CommandBarView: View {
         return ZStack(alignment: .top) {
             shape
                 .fill(Color.black)
+                .overlay {
+                    if Look.current == .pixel { Dither((accent.first ?? .purple).opacity(0.3)).clipShape(shape) }
+                    if Look.current == .terminal { Scanlines().clipShape(shape) }
+                }
                 .overlay {
                     // A thin line of the island's colours along the lower edge.
                     shape.stroke(LinearGradient(colors: accent, startPoint: .leading, endPoint: .trailing), lineWidth: 1.2)
@@ -156,14 +147,18 @@ struct CommandBarView: View {
     private var searchBar: some View {
         HStack(spacing: Space.m) {
             let lit = presenter.island || !engine.query.isEmpty
-            Image(systemName: lit ? "sparkle.magnifyingglass" : "magnifyingglass")
-                .font(.system(size: 19, weight: .medium))
+            if Look.current == .terminal {
+                HStack(spacing: 3) { Text(">").uiFont(19, .semibold).foregroundStyle(Color.neon); BlinkingCursor() }.frame(width: 24)
+            } else {
+            Glyph(lit ? "sparkle.magnifyingglass" : "magnifyingglass")
+                .uiFont(19, .medium)
                 .foregroundStyle(lit
                                  ? AnyShapeStyle(LinearGradient(colors: presenter.accent, startPoint: .topLeading, endPoint: .bottomTrailing))
                                  : AnyShapeStyle(Palette.textSecondary))
                 .contentTransition(.symbolEffect(.replace))
                 .animation(Motion.adaptive(Motion.snappy), value: lit)
                 .frame(width: 24)
+            }
             TextField(engine.placeholder, text: $engine.query)
                 .textFieldStyle(.plain)
                 .font(Typography.searchField)
@@ -241,7 +236,7 @@ struct CommandBarView: View {
         HStack(spacing: Space.l) {
             if engine.query.trimmingCharacters(in: .whitespaces).isEmpty || engine.selectedItem?.id == "ai:ask" {
                 HStack(spacing: Space.xs + 1) {
-                    Image(systemName: "sparkle.magnifyingglass")
+                    Glyph("sparkle.magnifyingglass")
                     Text("Ultima")
                 }
                 .font(Typography.caption)
@@ -259,6 +254,37 @@ struct CommandBarView: View {
         .padding(.horizontal, Space.l)
         .frame(height: 36)
         .overlay(alignment: .top) { Rectangle().fill(Palette.hairline).frame(height: 1) }
+    }
+}
+
+/// Behind the chosen row, in the current look.
+struct SelectionSurface: View {
+    let accent: [Color]
+    let warning: Bool
+    let dark: Bool
+
+    var body: some View {
+        let shape = Box(Radius.row), first = accent.first ?? Palette.accent
+        if warning {
+            shape.fill(Palette.warning.opacity(0.16))
+        } else {
+            switch Look.current {
+            case .classic:
+                shape.fill(LinearGradient(colors: accent.map { $0.opacity(dark ? 0.42 : 0.26) }, startPoint: .leading, endPoint: .trailing))
+                    .overlay(shape.strokeBorder(.white.opacity(dark ? 0.12 : 0.35), lineWidth: 1))
+            case .fancy:
+                shape.fill(LinearGradient(colors: accent.map { $0.opacity(dark ? 0.72 : 0.4) }, startPoint: .leading, endPoint: .trailing))
+                    .overlay(shape.fill(LinearGradient(colors: [.white.opacity(0.22), .clear], startPoint: .top, endPoint: .center)))
+                    .overlay(shape.strokeBorder(.white.opacity(0.4), lineWidth: 1))
+                    .shadow(color: first.opacity(0.55), radius: 10, y: 3)
+            case .pixel:
+                shape.fill(first.opacity(0.55)).overlay(shape.strokeBorder(.white.opacity(0.85), lineWidth: 2))
+            case .terminal:
+                shape.fill(Color.neon.opacity(0.17)).overlay(alignment: .leading) { Rectangle().fill(Color.neon).frame(width: 3) }
+            case .minimal:
+                shape.fill(Palette.selection)
+            }
+        }
     }
 }
 
@@ -306,15 +332,7 @@ struct ResultRow: View {
         .frame(maxHeight: .infinity)
         .background {
             if isSelected {
-                RoundedRectangle(cornerRadius: Radius.row, style: .continuous)
-                    .fill(isConfirming ? AnyShapeStyle(Palette.warning.opacity(0.16))
-                          : accent.map { AnyShapeStyle(LinearGradient(colors: $0.map { $0.opacity(scheme == .dark ? 0.42 : 0.26) }, startPoint: .leading, endPoint: .trailing)) }
-                          ?? AnyShapeStyle(Palette.selection))
-                    .overlay {
-                        if accent != nil && !isConfirming {
-                            RoundedRectangle(cornerRadius: Radius.row, style: .continuous).strokeBorder(.white.opacity(scheme == .dark ? 0.12 : 0.35), lineWidth: 1)
-                        }
-                    }
+                SelectionSurface(accent: accent ?? [], warning: isConfirming, dark: scheme == .dark)
                     .matchedGeometryEffect(id: "selection", in: selectionSpace)
             }
         }
@@ -379,7 +397,7 @@ struct AIAnswerView: View {
             ScrollViewReader { proxy in
                 ScrollView(.vertical) {
                     Text(attributed)
-                        .font(.system(size: 14))
+                        .uiFont(14)
                         .foregroundStyle(isError ? Palette.warning : Palette.textPrimary)
                         .lineSpacing(3)
                         .textSelection(.enabled)

@@ -6,6 +6,8 @@ final class AssistantTests: XCTestCase {
 
     func testVolume() {
         XCTAssertEqual(action("Set the volume to 30%"), AssistantAction("set_volume", ["percent": "30"]))
+        XCTAssertEqual(action("Hey Ultron, volume thirty five please"), AssistantAction("set_volume", ["percent": "35"]))
+        XCTAssertEqual(action("Ultron, volume thirty five"), AssistantAction("set_volume", ["percent": "35"]))
         XCTAssertEqual(action("Hey Jarvis, volume thirty five please"), AssistantAction("set_volume", ["percent": "35"]))
         XCTAssertEqual(action("turn the volume to max"), AssistantAction("set_volume", ["percent": "100"]))
         XCTAssertEqual(action("Turn it up"), AssistantAction("change_volume", ["direction": "up"]))
@@ -89,5 +91,16 @@ final class AssistantTests: XCTestCase {
         let rows = WidgetLayout.rows([(id: "music", compact: true), (id: "system", compact: true), (id: "timers", compact: false),
                                       (id: "calendar", compact: true), (id: "actions", compact: false)])
         XCTAssertEqual(rows, [["music", "system"], ["timers"], ["calendar"], ["actions"]])
+    }
+
+    func testCharactersKeepTheRules() {
+        for p in Persona.allCases { for m in UltronManner.allCases {
+            let c = p.character(m)
+            XCTAssertTrue(c.hasPrefix("You are \(p.name)"))
+            XCTAssertTrue(c.contains("sir"))   // never call the user that
+            XCTAssertFalse(p.sample(m).isEmpty)
+        } }
+        XCTAssertTrue(Persona.ultron.character(.villain).contains("Never insult or threaten"))
+        XCTAssertEqual(SpokenMath.answer("Ultron, what's 6 times 7"), "That's 42.")
     }
 }

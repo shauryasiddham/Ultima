@@ -19,7 +19,7 @@ public enum SpokenMath {
     static func expression(_ raw: String) -> String? {
         var t = raw.lowercased().trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "?.=!")))
         t = t.replacingOccurrences(of: "’", with: "'")
-        for p in ["hey jarvis", "jarvis", "please", "can you", "could you"] where t.hasPrefix(p) { t = String(t.dropFirst(p.count)).trimmingCharacters(in: CharacterSet(charactersIn: " ,")) }
+        for p in Persona.calls.flatMap({ ["hey " + $0, $0] }) + ["please", "can you", "could you"] where t.hasPrefix(p) { t = String(t.dropFirst(p.count)).trimmingCharacters(in: CharacterSet(charactersIn: " ,")) }
         for p in ["what's ", "whats ", "what is ", "calculate ", "work out ", "how much is ", "compute ", "convert "] where t.hasPrefix(p) { t = String(t.dropFirst(p.count)); break }
         if let g = match(#"^how many (.+?) (?:are |is )?(?:there )?in (?:an? )?([0-9.,]*) ?(.+)$"#, t) { t = "\(g[1].isEmpty ? "1" : g[1]) \(g[2]) to \(g[0])" }
         // One to ninety in words, as dictation sometimes writes them.

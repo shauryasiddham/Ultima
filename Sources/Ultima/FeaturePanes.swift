@@ -34,7 +34,7 @@ struct CommandToCopy: View {
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(Space.s)
-                .background(RoundedRectangle(cornerRadius: 6).fill(Palette.selection.opacity(0.6)))
+                .background(Box(6).fill(Palette.selection.opacity(0.6)))
             Button(copied ? "Copied" : "Copy") {
                 let pb = NSPasteboard.general
                 pb.clearContents()
@@ -68,27 +68,11 @@ struct IslandPane: View {
                 IslandPreview(appearance: appearance)
                     .frame(height: 176)
                     .listRowInsets(EdgeInsets())
-                Picker("Style", selection: $appearance.style) {
+                Picker("Surface", selection: $appearance.style) {
                     ForEach(IslandAppearance.Style.allCases) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
-                LabeledContent("Colors") {
-                    HStack(spacing: 8) {
-                        ForEach(IslandAppearance.presets) { preset in
-                            Button { appearance.apply(preset) } label: {
-                                Circle()
-                                    .fill(LinearGradient(colors: [preset.startColor, preset.endColor], startPoint: .topLeading, endPoint: .bottomTrailing))
-                                    .frame(width: 22, height: 22)
-                                    .overlay(Circle().strokeBorder(Color.primary.opacity(appearance.isSelected(preset) ? 0.9 : 0), lineWidth: 2).padding(-3))
-                            }
-                            .buttonStyle(.plain)
-                            .help(preset.name)
-                        }
-                        Divider().frame(height: 18)
-                        ColorPicker("Start color", selection: appearance.startBinding, supportsOpacity: false).labelsHidden()
-                        ColorPicker("End color", selection: appearance.endBinding, supportsOpacity: false).labelsHidden()
-                    }
-                }
+                LabeledContent("Colors") { ThemeColors(appearance: appearance) }
                 LabeledContent("Transparency") {
                     HStack {
                         Slider(value: Binding(get: { 1 - appearance.opacity }, set: { appearance.opacity = 1 - $0 }), in: 0...0.65)
@@ -100,7 +84,7 @@ struct IslandPane: View {
             } header: {
                 Text("Appearance")
             } footer: {
-                FormNote("Liquid Glass blurs whatever is behind the island (macOS 26 or later). The strip right next to the camera always stays black so the island blends into the notch.")
+                FormNote("Surface and transparency apply to the Original and Fancy styles; the other styles bring their own. Liquid Glass blurs whatever is behind the island (macOS 26 or later). The strip right next to the camera always stays black so the island blends into the notch.")
             }
             Section {
                 sizeSlider("Notch width", value: $appearance.notchWidth, range: IslandAppearance.notchWidthRange, signed: true)
@@ -253,9 +237,9 @@ struct WidgetRow: View {
             .frame(width: 120)
             .disabled(!slot.enabled)
             HStack(spacing: 2) {
-                Button { withAnimation(Motion.snappy) { appearance.moveWidget(slot.kind, by: -1) } } label: { Image(systemName: "chevron.up") }
+                Button { withAnimation(Motion.snappy) { appearance.moveWidget(slot.kind, by: -1) } } label: { Glyph("chevron.up") }
                     .disabled(index == 0)
-                Button { withAnimation(Motion.snappy) { appearance.moveWidget(slot.kind, by: 1) } } label: { Image(systemName: "chevron.down") }
+                Button { withAnimation(Motion.snappy) { appearance.moveWidget(slot.kind, by: 1) } } label: { Glyph("chevron.down") }
                     .disabled(index == appearance.layout.count - 1)
             }
             .buttonStyle(.borderless)
@@ -275,24 +259,24 @@ struct LayoutPreview: View {
     var body: some View {
         VStack(spacing: 5) {
             HStack {
-                Text("9:41").font(.system(size: 9, weight: .semibold))
+                Text("9:41").uiFont(9, .semibold)
                 Spacer()
-                Capsule().fill(.black).frame(width: 70, height: 12)
+                Pill().fill(.black).frame(width: 70, height: 12)
                 Spacer()
-                Image(systemName: "battery.75").font(.system(size: 9))
+                Glyph("battery.75").uiFont(9)
             }
             .foregroundStyle(.white.opacity(0.7))
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                 HStack(spacing: 5) {
                     ForEach(row, id: \.self) { kind in
                         HStack(spacing: 4) {
-                            Image(systemName: kind.symbol)
+                            Glyph(kind.symbol)
                             Text(kind.title).lineLimit(1)
                         }
-                        .font(.system(size: 9, weight: .medium))
+                        .uiFont(9, .medium)
                         .foregroundStyle(.white.opacity(0.85))
                         .frame(maxWidth: .infinity, minHeight: 22)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(.white.opacity(0.1)))
+                        .background(Box(6).fill(.white.opacity(0.1)))
                         .transition(.scale(scale: 0.8).combined(with: .opacity))
                     }
                 }
@@ -303,13 +287,13 @@ struct LayoutPreview: View {
                     if appearance.showControlsPage { Text("Controls") }
                     if appearance.showAppsPage { Text("Apps") }
                 }
-                .font(.system(size: 8.5, weight: .semibold))
+                .uiFont(8.5, .semibold)
                 .foregroundStyle(.white.opacity(0.5))
             }
         }
         .padding(10)
         .frame(width: 300)
-        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color(white: 0.06)))
+        .background(Box(18).fill(Color(white: 0.06)))
         .frame(maxWidth: .infinity)
         .padding(.vertical, 4)
         .animation(Motion.snappy, value: appearance.layout)
@@ -353,32 +337,32 @@ struct IslandPreview: View {
                 IslandBackground(appearance: appearance, bottomRadius: 24, shoulder: 10, emphasis: 1, notchHeight: 22)
                 VStack(spacing: 8) {
                     HStack {
-                        Text("9:41").font(.system(size: 11, weight: .semibold))
+                        Text("9:41").uiFont(11, .semibold)
                         Spacer()
-                        Image(systemName: "battery.75percent")
-                        Text("76%").font(.system(size: 10, weight: .semibold))
+                        Glyph("battery.75percent")
+                        Text("76%").uiFont(10, .semibold)
                     }
                     .frame(height: 22)
                     HStack(spacing: 8) {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous).fill(appearance.gradient).frame(width: 52, height: 52)
-                            .overlay(Image(systemName: "music.note").foregroundStyle(.white))
+                        Box(10).fill(appearance.gradient).frame(width: 52, height: 52)
+                            .overlay(Glyph("music.note").foregroundStyle(Color.ink))
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Clair de Lune").font(.system(size: 11, weight: .semibold))
-                            Text("Debussy").font(.system(size: 10)).foregroundStyle(.white.opacity(0.6))
+                            Text("Clair de Lune").uiFont(11, .semibold)
+                            Text("Debussy").uiFont(10).foregroundStyle(Color.ink.opacity(0.6))
                             HStack(spacing: 12) {
-                                Image(systemName: "backward.fill"); Image(systemName: "pause.fill"); Image(systemName: "forward.fill")
+                                Glyph("backward.fill"); Glyph("pause.fill"); Glyph("forward.fill")
                             }
-                            .font(.system(size: 10)).padding(.top, 4)
+                            .uiFont(10).padding(.top, 4)
                         }
                         Spacer()
-                        Capsule().fill(appearance.gradient).frame(width: 54, height: 18)
-                            .overlay(Text("Silent").font(.system(size: 9, weight: .semibold)))
+                        Pill().fill(appearance.gradient).frame(width: 54, height: 18)
+                            .overlay(Text("Silent").uiFont(9, .semibold))
                     }
                     .padding(8)
-                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.07)))
+                    .lookCard(radius: 12)
                 }
                 .padding(.horizontal, 22)
-                .foregroundStyle(.white)
+                .foregroundStyle(Color.ink)
                 UnevenRoundedRectangle(cornerRadii: .init(bottomLeading: 8, bottomTrailing: 8), style: .continuous)
                     .fill(Color.black).frame(width: 96, height: 22)   // the camera housing
             }
@@ -386,7 +370,7 @@ struct IslandPreview: View {
             .environment(\.colorScheme, .dark)
         }
         .frame(maxWidth: .infinity)
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .clipShape(Box(10))
     }
 }
 
@@ -556,7 +540,7 @@ struct AutoQuitPane: View {
                         HStack {
                             Text(Self.appName(id))
                             Spacer()
-                            Button { quitOnClose.removeException(id) } label: { Image(systemName: "minus.circle.fill") }
+                            Button { quitOnClose.removeException(id) } label: { Glyph("minus.circle.fill") }
                                 .buttonStyle(.borderless).foregroundStyle(Palette.textTertiary)
                                 .help("Remove from exceptions")
                         }
@@ -689,7 +673,7 @@ struct RuleRow: View {
             }
             .labelsHidden()
             .frame(width: 130)
-            Button(action: remove) { Image(systemName: "minus.circle.fill").foregroundStyle(Palette.textTertiary) }
+            Button(action: remove) { Glyph("minus.circle.fill").foregroundStyle(Palette.textTertiary) }
                 .buttonStyle(.plain)
         }
         .opacity(rule.enabled ? 1 : 0.55)
@@ -721,7 +705,7 @@ struct AIPane: View {
                     let status = ai.status(kind)
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
-                            Image(systemName: status.isReady ? "checkmark.circle.fill" : "exclamationmark.circle")
+                            Glyph(status.isReady ? "checkmark.circle.fill" : "exclamationmark.circle")
                                 .foregroundStyle(status.isReady ? Palette.success : Palette.warning)
                             Text(kind.shortName)
                             Spacer()

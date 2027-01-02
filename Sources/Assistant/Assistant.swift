@@ -36,6 +36,10 @@ public final class Assistant: ObservableObject {
     /// Your app for each kind of job: "notes" → "Folio".
     @Published public var myApps: [String: String] { didSet { defaults.set(myApps, forKey: Apps.choicesKey) } }
 
+    /// Who it is, and how strongly Ultron plays the part. A Claude started early was told the old one, so it's let go.
+    @Published public var persona = Persona.current { didSet { defaults.set(persona.rawValue, forKey: Persona.key); Persona.current = persona; brain.standDown() } }
+    @Published public var manner = UltronManner.current { didSet { defaults.set(manner.rawValue, forKey: UltronManner.key); UltronManner.current = manner; brain.standDown() } }
+
     private let model: IslandModel
     private let key = TalkKey()
     private let listener = SpeechListener()
@@ -151,7 +155,7 @@ public final class Assistant: ObservableObject {
         }
     }
 
-    public func previewVoice() { speaker.say("Good evening. All systems are ready when you are.") }
+    public func previewVoice() { speaker.say(persona.sample(manner)) }
 
     public func requestAccess(_ done: @escaping (Bool) -> Void = { _ in }) {
         SpeechListener.requestAccess { [weak self] access in
@@ -182,7 +186,7 @@ public final class Assistant: ObservableObject {
         hideWork?.cancel()
         guard SpeechListener.hasAccess else {
             requestAccess { [weak self] ok in
-                if ok { self?.model.showToast(symbol: "waveform", tint: .blue, title: "Jarvis is ready", subtitle: "Hold your talk key and speak", duration: 3) }
+                if ok { self?.model.showToast(symbol: "waveform", tint: .blue, title: "\(Persona.current.name) is ready", subtitle: "Hold your talk key and speak", duration: 3) }
                 else { self?.showAnswer(heard: "", say: self?.lastProblem ?? "I need the microphone.", done: [], speak: false) }
             }
             return
@@ -400,7 +404,7 @@ public final class Assistant: ObservableObject {
         let me = job
         ask("\(e.message) Open the sign-in page?", heard: heard, chips: []) { [weak self] yes in
             guard let self, self.job == me else { return }
-            guard yes else { self.showAnswer(heard: heard, say: "Okay. You can sign in from Settings, Jarvis.", done: [], speak: false); return }
+            guard yes else { self.showAnswer(heard: heard, say: "Okay. You can sign in from Settings, \(Persona.current.name).", done: [], speak: false); return }
             self.claude.signIn { ok in
                 guard self.job == me, !self.listening else { return }
                 if ok { self.handle(heard, spoken: false) }
@@ -439,7 +443,7 @@ public final class Assistant: ObservableObject {
             let me = job
             ask(question, heard: heard, chips: []) { [weak self] yes in
                 guard let self, self.job == me else { return }
-                guard yes else { self.showAnswer(heard: heard, say: "Okay, I won't.", done: [], speak: true, hideAfter: 2); return }
+                guard yes else { self.showAnswer(heard: heard, say: persona.refusal, done: [], speak: true, hideAfter: 2); return }
                 self.working(heard, "")
                 self.begin(known, plan.say, heard: heard, routine: false)
             }
@@ -524,7 +528,7 @@ public final class Assistant: ObservableObject {
                         guard let self, self.job == me else { return }
                         guard yes else {
                             self.busy = false
-                            self.showAnswer(heard: p.heard, say: "Okay, I won't.", done: p.chips, speak: true, hideAfter: 2)
+                            self.showAnswer(heard: p.heard, say: persona.refusal, done: p.chips, speak: true, hideAfter: 2)
                             return
                         }
                         self.working(p.heard, "")

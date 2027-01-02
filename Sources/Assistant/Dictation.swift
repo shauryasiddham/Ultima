@@ -24,7 +24,7 @@ protocol Dictation: AnyObject {
 /// Kept in memory only and used on this Mac.
 enum Vocabulary {
     private static let queue = DispatchQueue(label: "ultima.vocabulary", qos: .utility)
-    private(set) static var words: [String] = ["Jarvis", "Ultima"]
+    private(set) static var words: [String] = ["Jarvis", "Ultron", "Ultima"]
     private(set) static var apps: [String] = []
     private static var loaded: Date?
 
@@ -38,7 +38,7 @@ enum Vocabulary {
             // Apple's own apps are ordinary words it knows already; a shorter list makes the unusual names count for more.
             let unusual = Apps.installedNames(appleToo: false)
             let names = people ? contactNames() : []
-            let all = DictationText.vocabulary([["Jarvis", "Ultima"], unusual, names], limit: 250)
+            let all = DictationText.vocabulary([["Jarvis", "Ultron", "Ultima"], unusual, names], limit: 250)
             DispatchQueue.main.async { apps = found; words = all }
         }
     }

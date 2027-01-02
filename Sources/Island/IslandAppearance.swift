@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Combine
 import DesignSystem
+import UltimaCore
 
 /// How the island looks (Settings › Island › Appearance). Saved in UserDefaults.
 public final class IslandAppearance: ObservableObject {
@@ -27,6 +28,7 @@ public final class IslandAppearance: ObservableObject {
     }
 
     public static let presets: [Preset] = [
+        Preset(name: "Ultron Red", start: 0xE50914, end: 0x5A0308),
         Preset(name: "Aurora", start: 0x7C3AED, end: 0x0891B2),
         Preset(name: "Sunset", start: 0xF97316, end: 0xBE185D),
         Preset(name: "Ocean", start: 0x0284C7, end: 0x312E81),
@@ -107,7 +109,7 @@ public final class IslandAppearance: ObservableObject {
             case .actions: return "Quick actions"
             case .controls: return "Volume and brightness"
             case .calendar: return "Next event"
-            case .assistant: return "Jarvis"
+            case .assistant: return Persona.current.name
             case .battery: return "Battery"
             }
         }
@@ -147,8 +149,12 @@ public final class IslandAppearance: ObservableObject {
     private let defaults = UserDefaults.standard
 
     @Published public var style: Style { didSet { defaults.set(style.rawValue, forKey: "islandStyle") } }
-    @Published public var start: UInt32 { didSet { defaults.set(Int(start), forKey: "islandColorStart") } }
-    @Published public var end: UInt32 { didSet { defaults.set(Int(end), forKey: "islandColorEnd") } }
+    /// The theme colours, used by all of Ultima.
+    @Published public var start: UInt32 { didSet { defaults.set(Int(start), forKey: "islandColorStart"); Theme.start = start } }
+    @Published public var end: UInt32 { didSet { defaults.set(Int(end), forKey: "islandColorEnd"); Theme.end = end } }
+    /// The whole app's look (Settings › Look). Set here so the island redraws; `onLook` tells everything else.
+    @Published public var look: Look { didSet { defaults.set(look.rawValue, forKey: Look.key); Look.current = look; onLook() } }
+    public var onLook: () -> Void = {}
     /// How solid the surface is, 0.35 (see-through) … 1 (opaque).
     @Published public var opacity: Double { didSet { defaults.set(opacity, forKey: "islandOpacity") } }
     /// A thin coloured edge and a soft glow under the open island.
@@ -184,7 +190,7 @@ public final class IslandAppearance: ObservableObject {
     @Published public var layout: [WidgetSlot] {
         didSet { if let d = try? JSONEncoder().encode(layout) { defaults.set(d, forKey: "islandLayout") } }
     }
-    /// Jarvis's logo (Settings › Jarvis).
+    /// The assistant's logo.
     @Published public var jarvisLogo: JarvisLogo.Style { didSet { defaults.set(jarvisLogo.rawValue, forKey: "jarvisLogo") } }
     /// Pages in the tab bar under the open island (Home is always there).
     @Published public var showControlsPage: Bool { didSet { defaults.set(showControlsPage, forKey: "islandControlsPage") } }
@@ -212,8 +218,9 @@ public final class IslandAppearance: ObservableObject {
     public init() {
         let d = UserDefaults.standard
         style = Style(rawValue: d.string(forKey: "islandStyle") ?? "") ?? .gradient
-        start = (d.object(forKey: "islandColorStart") as? Int).map { UInt32($0) } ?? Self.presets[0].start
-        end = (d.object(forKey: "islandColorEnd") as? Int).map { UInt32($0) } ?? Self.presets[0].end
+        start = Theme.start
+        end = Theme.end
+        look = Look.current
         opacity = d.object(forKey: "islandOpacity") as? Double ?? 0.94
         glow = d.object(forKey: "islandGlow") as? Bool ?? true
         showSystem = d.object(forKey: "islandShowSystem") as? Bool ?? true
@@ -267,9 +274,7 @@ public final class IslandAppearance: ObservableObject {
 
     public var startColor: Color { Self.color(start) }
     public var endColor: Color { Self.color(end) }
-    public var gradient: LinearGradient {
-        LinearGradient(colors: [startColor, endColor], startPoint: .topLeading, endPoint: .bottomTrailing)
-    }
+    public var gradient: LinearGradient { Theme.gradient(startColor, endColor) }
 
     public func apply(_ preset: Preset) {
         start = preset.start
@@ -332,17 +337,68 @@ public struct IslandBackground: View {
             }
         }
         .overlay {
-            if appearance.glow && emphasis > 0 {
+            if emphasis > 0 && Look.current != .classic {
+                lookEdge(shape)
+            } else if appearance.glow && emphasis > 0 {
                 shape.stroke(LinearGradient(colors: [appearance.startColor, appearance.endColor], startPoint: .leading, endPoint: .trailing),
                              lineWidth: 1.5)
                     .mask(LinearGradient(colors: [.clear, .white], startPoint: .top, endPoint: .center))
                     .opacity(0.8)
             }
         }
-        .shadow(color: (appearance.glow ? appearance.startColor : Color.black).opacity(0.4 * emphasis), radius: 24, y: 10)
+        .shadow(color: (appearance.glow && Look.current != .minimal ? appearance.startColor : Color.black).opacity(Look.current == .pixel ? 0 : 0.4 * emphasis), radius: 24, y: 10)
+        .background {
+            if Look.current == .pixel && emphasis > 0 { shape.fill(Color.black.opacity(0.5)).offset(y: 7) }   // a hard shadow
+        }
+    }
+
+    /// The edge in every look but the original.
+    @ViewBuilder private func lookEdge(_ shape: IslandShape) -> some View {
+        let fade = LinearGradient(colors: [.clear, .white], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.4))
+        switch Look.current {
+        case .fancy:
+            RunningLight(shape: shape, colors: [appearance.startColor, appearance.endColor]).mask(fade.padding(-12))
+        case .pixel:
+            ZStack {
+                shape.stroke(appearance.startColor, lineWidth: 10)
+                shape.stroke(Color.white.opacity(0.9), lineWidth: 5)
+            }
+            .clipShape(shape)
+            .mask(VStack(spacing: 0) { Color.clear.frame(height: notchHeight * 0.6); Color.white })
+        case .terminal:
+            shape.stroke(Color.neon.opacity(0.9), lineWidth: 1).mask(fade)
+        default:
+            shape.stroke(Color.white.opacity(0.13), lineWidth: 1).mask(fade)
+        }
     }
 
     @ViewBuilder private func surface(_ shape: IslandShape) -> some View {
+        switch emphasis > 0 ? Look.current : .classic {
+        case .pixel:
+            ZStack {
+                shape.fill(Color(red: 0.055, green: 0.055, blue: 0.085))
+                Dither(appearance.startColor.opacity(0.42)).clipShape(shape)
+            }
+        case .terminal:
+            ZStack {
+                shape.fill(Color(red: 0.012, green: 0.016, blue: 0.014).opacity(0.97))
+                Scanlines().clipShape(shape)
+            }
+        case .minimal:
+            shape.fill(Color(white: 0.055))
+        case .fancy:
+            ZStack {
+                plain(shape)
+                shape.fill(RadialGradient(colors: [appearance.startColor.opacity(0.75), .clear], center: .bottomLeading, startRadius: 0, endRadius: 360))
+                shape.fill(RadialGradient(colors: [appearance.endColor.opacity(0.8), .clear], center: .bottomTrailing, startRadius: 0, endRadius: 360))
+                shape.fill(LinearGradient(colors: [.clear, .white.opacity(0.09)], startPoint: .center, endPoint: .bottom))
+            }
+        case .classic:
+            plain(shape)
+        }
+    }
+
+    @ViewBuilder private func plain(_ shape: IslandShape) -> some View {
         switch emphasis > 0 ? appearance.style : .solid {
         case .solid:
             shape.fill(Color.black.opacity(emphasis > 0 ? appearance.opacity : 1))

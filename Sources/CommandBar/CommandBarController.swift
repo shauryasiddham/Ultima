@@ -41,6 +41,8 @@ final class PanelPresenter: ObservableObject {
     @Published var notch = CGSize(width: 190, height: 32)
     /// The island's two colours (Settings › Island › Colors).
     @Published var accent: [Color] = [.purple, .cyan]
+    /// The look it was last drawn in (Settings › Look). A new one draws the bar afresh.
+    @Published var look = Look.current
 }
 
 /// Settings › Command Bar › Style.
@@ -94,7 +96,8 @@ public final class CommandBarController: NSObject {
         if !presenter.isVisible { presenter.island = island }
         // Island style sits just above Ultima's island (which is one layer above the menu bar).
         panel.level = island ? NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 3) : .statusBar
-        presenter.accent = Self.accentColors()
+        presenter.accent = Theme.colors
+        presenter.look = Look.current
         position()
         engine.prepareForShow()
         panel.alphaValue = 1
@@ -145,16 +148,6 @@ public final class CommandBarController: NSObject {
         let origin = NSPoint(x: vf.midX - frame.width / 2,
                              y: cardTop + CommandPanel.margin - frame.height)
         panel.setFrameOrigin(origin)
-    }
-
-    /// The island's colours, read from its saved settings (the command bar doesn't depend on the island module).
-    static func accentColors() -> [Color] {
-        let d = UserDefaults.standard
-        func color(_ key: String, _ fallback: Int) -> Color {
-            let v = d.object(forKey: key) as? Int ?? fallback
-            return Color(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255)
-        }
-        return [color("islandColorStart", 0x7C3AED), color("islandColorEnd", 0x0891B2)]
     }
 
     // MARK: - Keyboard

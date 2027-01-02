@@ -36,7 +36,22 @@ struct JarvisPane: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Jarvis", isOn: $jarvis.enabled)
+                PersonaPicker(jarvis: jarvis, appearance: appearance)
+                    .listRowInsets(EdgeInsets(top: Space.s, leading: Space.s, bottom: Space.s, trailing: Space.s))
+                if jarvis.persona == .ultron {
+                    Picker("Personality", selection: $jarvis.manner) {
+                        ForEach(UltronManner.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                }
+            } header: {
+                Text("Who's There")
+            } footer: {
+                FormNote("This changes the name, colors, logo, voice and way of talking. What he can do, and when he asks first, stays the same. He answers to both names.")
+            }
+
+            Section {
+                Toggle("\(Persona.current.name)", isOn: $jarvis.enabled)
                     .onChange(of: jarvis.enabled) { _, _ in applyAccessibility() }
                 Picker("Talk key", selection: $jarvis.talkKey) {
                     ForEach(TalkKey.Key.allCases) { Text($0.title).tag($0) }
@@ -45,7 +60,7 @@ struct JarvisPane: View {
                 .disabled(!jarvis.enabled)
             } footer: {
                 FormNote(jarvis.talkKey == .off
-                    ? "Click the microphone in the island, run “Talk to Jarvis” in the command bar, or click the text box there to type instead."
+                    ? "Click the microphone in the island, run “Talk to \(Persona.current.name)” in the command bar, or click the text box there to type instead."
                     : "Hold \(jarvis.talkKey.short), speak, and let go. A quick tap does nothing, so the key still works normally. Tap it twice quickly to type instead: Return sends, Esc closes.")
             }
 
@@ -87,7 +102,7 @@ struct JarvisPane: View {
             } header: {
                 Text("Listening")
             } footer: {
-                FormNote("Automatic uses US English for any kind of English, because Apple's US version made the fewest mistakes in tests, also with other accents. If Jarvis still mishears you, try the one closest to how you speak. He also listens out for the names of your apps, and your contacts if Ultima may see them. Bluetooth microphones sound like a phone call, so the Mac's own usually hears you better.")
+                FormNote("Automatic uses US English for any kind of English, because Apple's US version made the fewest mistakes in tests, also with other accents. If \(Persona.current.name) still mishears you, try the one closest to how you speak. He also listens out for the names of your apps, and your contacts if Ultima may see them. Bluetooth microphones sound like a phone call, so the Mac's own usually hears you better.")
             }
 
             Section("Permissions") {
@@ -101,7 +116,7 @@ struct JarvisPane: View {
                         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
                     }
                 }
-                FormNote("Jarvis only listens while you hold the key, and only looks at your screen while doing something you asked for. Screen Recording is optional; after allowing it, macOS may ask to reopen Ultima.")
+                FormNote("\(Persona.current.name) only listens while you hold the key, and only looks at your screen while doing something you asked for. Screen Recording is optional; after allowing it, macOS may ask to reopen Ultima.")
             }
 
             Section {
@@ -120,7 +135,7 @@ struct JarvisPane: View {
                     }
                 }
                 if claude.state == .signedOut {
-                    FormNote(claude.problem ?? "Your sign-in has run out, so Jarvis can only do quick commands. Click Sign In, then Authorize on the page that opens. No API key needed.")
+                    FormNote(claude.problem ?? "Your sign-in has run out, so \(Persona.current.name) can only do quick commands. Click Sign In, then Authorize on the page that opens. No API key needed.")
                 }
                 Picker("Claude model", selection: $jarvis.smartModel) {
                     Text("Fast").tag(false)
@@ -135,7 +150,7 @@ struct JarvisPane: View {
             } header: {
                 Text("Brain")
             } footer: {
-                FormNote("Everyday requests (volume, brightness, apps, windows, timers, music, Wi‑Fi, sums…) run instantly on this Mac. Anything else goes to Claude using your Claude subscription, no API keys. For jobs inside an app or website, the buttons and text of the app in front (and sometimes a picture of its window) go to Claude while it works. Press Esc or your talk key to stop it. Jarvis asks first as you chose under Asking First, never types passwords, and never touches Photos Taken. Documents and your screen are only sent when you ask about them, and never in a request that can also reach the web. Claude starts getting ready when you press your talk key, but nothing is sent until you have asked. Fast and Smartest take about the same time. Smartest plans better but may use up your Claude limits sooner, and is always used for jobs inside apps.")
+                FormNote("Everyday requests (volume, brightness, apps, windows, timers, music, Wi‑Fi, sums…) run instantly on this Mac. Anything else goes to Claude using your Claude subscription, no API keys. For jobs inside an app or website, the buttons and text of the app in front (and sometimes a picture of its window) go to Claude while it works. Press Esc or your talk key to stop it. \(Persona.current.name) asks first as you chose under Asking First, never types passwords, and never touches Photos Taken. Documents and your screen are only sent when you ask about them, and never in a request that can also reach the web. Claude starts getting ready when you press your talk key, but nothing is sent until you have asked. Fast and Smartest take about the same time. Smartest plans better but may use up your Claude limits sooner, and is always used for jobs inside apps.")
             }
 
             Section {
@@ -156,7 +171,7 @@ struct JarvisPane: View {
             } header: {
                 Text("My Apps")
             } footer: {
-                FormNote("Jarvis uses these instead of Apple's. You can also just tell him: “use Folio for notes”. Say “Apple Notes” when you do mean Apple's.")
+                FormNote("\(Persona.current.name) uses these instead of Apple's. You can also just tell him: “use Folio for notes”. Say “Apple Notes” when you do mean Apple's.")
             }
 
             Section {
@@ -166,7 +181,7 @@ struct JarvisPane: View {
                 }
                 ForEach(reminders.list) { r in
                     HStack {
-                        Image(systemName: r.isRoutine ? "gearshape.arrow.triangle.2.circlepath" : "bell")
+                        Glyph(r.isRoutine ? "gearshape.arrow.triangle.2.circlepath" : "bell")
                             .foregroundStyle(Palette.textSecondary)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(r.text)
@@ -175,7 +190,7 @@ struct JarvisPane: View {
                         }
                         Spacer()
                         if !r.schedule.every.isEmpty { Button(r.paused ? "Resume" : "Pause") { reminders.setPaused(r.id, !r.paused) } }
-                        Button { reminders.remove(r.id) } label: { Image(systemName: "minus.circle.fill") }
+                        Button { reminders.remove(r.id) } label: { Glyph("minus.circle.fill") }
                             .buttonStyle(.borderless)
                             .foregroundStyle(.red)
                             .accessibilityLabel("Delete")
@@ -184,7 +199,7 @@ struct JarvisPane: View {
             } header: {
                 Text("Reminders and Routines")
             } footer: {
-                FormNote("Routines are jobs Jarvis does by himself. They can look things up, write documents and change simple settings, but never click, type, send or delete. Ultima has to be open; anything missed appears when your Mac is back.")
+                FormNote("Routines are jobs \(Persona.current.name) does by himself. They can look things up, write documents and change simple settings, but never click, type, send or delete. Ultima has to be open; anything missed appears when your Mac is back.")
             }
 
             Section("Voice") {
@@ -201,14 +216,14 @@ struct JarvisPane: View {
 
             Section {
                 if memory.facts.isEmpty {
-                    Text("Nothing yet. Say “remember that…” and Jarvis will keep it here.")
+                    Text("Nothing yet. Say “remember that…” and \(Persona.current.name) will keep it here.")
                         .foregroundStyle(Palette.textSecondary)
                 }
                 ForEach(memory.facts, id: \.self) { fact in
                     HStack {
                         Text(fact)
                         Spacer()
-                        Button { memory.forget(fact) } label: { Image(systemName: "minus.circle.fill") }
+                        Button { memory.forget(fact) } label: { Glyph("minus.circle.fill") }
                             .buttonStyle(.borderless)
                             .foregroundStyle(.red)
                     }
@@ -220,7 +235,7 @@ struct JarvisPane: View {
                             Text(s.how).font(.callout).foregroundStyle(Palette.textSecondary).lineLimit(3)
                         }
                         Spacer()
-                        Button { memory.unlearn(s.name) } label: { Image(systemName: "minus.circle.fill") }
+                        Button { memory.unlearn(s.name) } label: { Glyph("minus.circle.fill") }
                             .buttonStyle(.borderless)
                             .foregroundStyle(.red)
                             .accessibilityLabel("Forget")
@@ -228,13 +243,13 @@ struct JarvisPane: View {
                 }
                 Button("Clear Memory…", role: .destructive) { confirmClear = true }
                     .disabled(memory.facts.isEmpty && memory.skills.isEmpty)
-                    .confirmationDialog("Forget everything Jarvis remembers?", isPresented: $confirmClear) {
+                    .confirmationDialog("Forget everything \(Persona.current.name) remembers?", isPresented: $confirmClear) {
                         Button("Forget Everything", role: .destructive) { memory.clear() }
                     }
             } header: {
                 Text("Memory")
             } footer: {
-                FormNote("Kept only on this Mac. Jarvis also remembers the last few minutes of conversation so follow-ups like “turn it up more” work. Facts and the recent conversation are included when a request goes to Claude.")
+                FormNote("Kept only on this Mac. \(Persona.current.name) also remembers the last few minutes of conversation so follow-ups like “turn it up more” work. Facts and the recent conversation are included when a request goes to Claude.")
             }
         }
         .onAppear { refresh(); claude.refresh(); apps = Assistant.installedApps() }
@@ -244,9 +259,9 @@ struct JarvisPane: View {
 
     private var askNote: String {
         switch jarvis.askMode {
-        case .never: return "Jarvis does everything straight away, including sending messages, deleting, buying, running Terminal commands and shutting down. If he mishears you, or a web page misleads him, there's no chance to say no. He still never types passwords or touches Photos Taken. Press Esc or your talk key to stop him."
-        case .risky: return "Jarvis asks before sending, deleting, buying, submitting, Terminal commands and anything that can't be undone. Everything else happens straight away."
-        case .always: return "Jarvis asks once before each request that does something, and again before any risky step. Jobs inside an app are approved as a whole, not click by click. Questions and answers don't ask. No reply counts as no."
+        case .never: return "\(Persona.current.name) does everything straight away, including sending messages, deleting, buying, running Terminal commands and shutting down. If he mishears you, or a web page misleads him, there's no chance to say no. He still never types passwords or touches Photos Taken. Press Esc or your talk key to stop him."
+        case .risky: return "\(Persona.current.name) asks before sending, deleting, buying, submitting, Terminal commands and anything that can't be undone. Everything else happens straight away."
+        case .always: return "\(Persona.current.name) asks once before each request that does something, and again before any risky step. Jobs inside an app are approved as a whole, not click by click. Questions and answers don't ask. No reply counts as no."
         }
     }
 
@@ -270,10 +285,10 @@ struct JarvisPane: View {
                 LogoPreview(style: style, colors: [appearance.startColor, appearance.endColor])
                     .frame(maxWidth: .infinity)
                     .frame(height: 84)
-                    .background(RoundedRectangle(cornerRadius: Radius.medium, style: .continuous).fill(.black))
-                    .overlay(RoundedRectangle(cornerRadius: Radius.medium, style: .continuous)
+                    .background(Box(Radius.medium).fill(.black))
+                    .overlay(Box(Radius.medium)
                         .strokeBorder(chosen ? Color.accentColor : Color.white.opacity(0.1), lineWidth: chosen ? 2.5 : 1))
-                Text(style.title).font(.system(size: 12, weight: chosen ? .semibold : .regular))
+                Text(style.title).uiFont(12, chosen ? .semibold : .regular)
             }
             .contentShape(Rectangle())
         }
@@ -296,7 +311,7 @@ struct JarvisPane: View {
 }
 
 /// One logo choice: still, and running while the pointer is over it.
-private struct LogoPreview: View {
+struct LogoPreview: View {
     let style: JarvisLogo.Style
     let colors: [Color]
     @StateObject private var voice = VoiceLevel()

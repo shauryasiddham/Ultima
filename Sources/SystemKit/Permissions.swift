@@ -1,3 +1,4 @@
+import UltimaCore
 import AppKit
 import ApplicationServices
 import Contacts
@@ -20,7 +21,7 @@ public enum Permission: String, CaseIterable {
     public var reason: String {
         switch self {
         case .accessibility:
-            return "Ultima needs Accessibility to show its own volume and brightness pop-ups, pause the keyboard for cleaning, quit apps when you close their last window, paste into the app you're using, switch windows, and let Jarvis read the app in front and click and type in it when you ask. It never records what you type."
+            return "Ultima needs Accessibility to show its own volume and brightness pop-ups, pause the keyboard for cleaning, quit apps when you close their last window, paste into the app you're using, switch windows, and let \(Persona.current.name) read the app in front and click and type in it when you ask. It never records what you type."
         case .contacts:
             return "Ultima needs Contacts to find people when you type a name. Your contacts stay on this Mac."
         case .fullDiskAccess:

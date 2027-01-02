@@ -28,7 +28,7 @@ struct ShortcutRecorder: View {
             .padding(.horizontal, Space.s)
             .frame(minWidth: 120, minHeight: 28)
             .background(
-                RoundedRectangle(cornerRadius: Radius.small + 1, style: .continuous)
+                Box(Radius.small + 1)
                     .strokeBorder(recording ? Palette.accent : (failed ? Palette.danger : Palette.hairline), lineWidth: 1)
             )
         }

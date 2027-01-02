@@ -10,11 +10,13 @@ import AI
 import Island
 import AutoQuit
 import Fans
+import Assistant
 
-/// One window, a few panes: General, Command Bar, Island, Controls, Jarvis, Fans, Auto-Quit, AI, Updates.
+/// One window, a few panes: General, Look, Command Bar, Island, Controls, Jarvis, Fans, Auto-Quit, AI, Updates.
 struct SettingsView: View {
     enum Pane: String, CaseIterable, Identifiable {
         case general = "General"
+        case look = "Look"
         case commandBar = "Command Bar"
         case island = "Island"
         case controls = "Controls"
@@ -24,9 +26,12 @@ struct SettingsView: View {
         case ai = "AI"
         case updates = "Updates"
         var id: String { rawValue }
+        /// The assistant's pane goes by its name.
+        var title: String { self == .jarvis ? Persona.current.name : rawValue }
         var symbol: String {
             switch self {
             case .general: return "gearshape"
+            case .look: return "paintpalette"
             case .commandBar: return "command"
             case .island: return "capsule.tophalf.filled"
             case .controls: return "slider.horizontal.3"
@@ -41,22 +46,28 @@ struct SettingsView: View {
 
     let app: AppDelegate
     @State private var pane: Pane?
+    @ObservedObject private var appearance: IslandAppearance
+    @ObservedObject private var jarvis: Assistant
 
     init(app: AppDelegate, initialPane: Pane? = nil) {
         self.app = app
+        appearance = app.island.appearance
+        jarvis = app.jarvis
         _pane = State(initialValue: initialPane ?? DevHooks.value("--settings-pane").flatMap(Pane.init(rawValue:)) ?? .general)
     }
 
     var body: some View {
         NavigationSplitView {
             List(Pane.allCases, selection: $pane) { p in
-                Label(p.rawValue, systemImage: p.symbol).tag(p)
+                Label { Text(p.title).uiFont(13) } icon: { Glyph(p.symbol).uiFont(13, .medium).foregroundStyle(Palette.accent) }.tag(p)
             }
+            .scrollContentBackground(appearance.look == .classic ? .automatic : .hidden)
             .navigationSplitViewColumnWidth(180)
         } detail: {
             Group {
                 switch pane ?? .general {
                 case .general: GeneralPane(applyHotKey: { app.applyHotKey() }, showOnboarding: { app.showOnboarding() })
+                case .look: LookPane(appearance: appearance)
                 case .commandBar: CommandBarPane(engine: app.commandBar.engine, clipboard: app.clipboard,
                                                  snippets: app.snippets, commands: app.customCommands)
                 case .island: IslandPane(island: app.island)
@@ -75,11 +86,16 @@ struct SettingsView: View {
                 }
             }
             .formStyle(.grouped)
-            .id(pane)
+            .scrollContentBackground(appearance.look == .classic ? .automatic : .hidden)
+            .id("\(pane?.rawValue ?? "") \(appearance.look.rawValue) \(jarvis.persona.rawValue)")
             .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 8)), removal: .opacity))
             .animation(Motion.adaptive(.easeOut(duration: 0.2)), value: pane)
-            .navigationTitle((pane ?? .general).rawValue)
+            .navigationTitle((pane ?? .general).title)
         }
+        .uiFont(13)
+        .foregroundStyle(Palette.textPrimary)
+        .tint(Palette.accent)
+        .background(WindowBackdrop().ignoresSafeArea())
         .frame(minWidth: 740, minHeight: 540)
     }
 }
@@ -141,13 +157,13 @@ struct CommandBarPane: View {
                 ForEach(aliases, id: \.alias) { entry in
                     HStack {
                         Keycap(entry.alias)
-                        Image(systemName: "arrow.right").foregroundStyle(Palette.textTertiary)
+                        Glyph("arrow.right").foregroundStyle(Palette.textTertiary)
                         Text(engine.title(forID: entry.id) ?? entry.id)
                         Spacer()
                         Button {
                             engine.usage.update { $0.removeAlias(entry.alias) }
                             reload()
-                        } label: { Image(systemName: "minus.circle.fill").foregroundStyle(Palette.textTertiary) }
+                        } label: { Glyph("minus.circle.fill").foregroundStyle(Palette.textTertiary) }
                         .buttonStyle(.plain)
                     }
                 }
