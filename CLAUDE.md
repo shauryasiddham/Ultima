@@ -75,6 +75,16 @@ only ever ask them to copy-paste a command or click something specific.
       (`jarvisLogo` = reactor|bars|hexagon). Verified on the Mac: Calculator and Safari tasks through Claude, folder create + rename,
       delete question (no answer = no; file kept), text question shown. NOT verified: really sending a text, writing an email,
       Esc / talk key stopping a task, the Sign In button, window pictures (Screen Recording), speech.
+- [x] 3.3.0 (published) Phone link (Settings › Jarvis › Phone, `phoneLink`, off by default) for **Ultron for Android** (`android/`, Kotlin, v0.1.0; the user's phone: Oppo Reno 13 Pro 5G, Android 16).
+      The Mac only relays: PhoneLink.swift (NWListener 47823, Bonjour `_ultron._tcp`, one tool-less Sonnet `ClaudeSession` per connection; AES-GCM with keys from a secret in the QR code, UltimaCore/
+      LinkCrypto.swift = the app's LinkCrypto, pinned to the same test vector). All rules are in the phone app: Core.kt (Quick commands, `Safety`, prompts; `gradle testReleaseUnitTest`), Agent.kt (loop; the
+      screen is only sent when needed, and `look_up` is refused once it has been), Screen.kt (accessibility tree, gestures), Overlay.kt (button + card), AskActivity (speech/typing), MainActivity (setup).
+      Money always asks, even in Never ask; passwords never; its own app is off limits. Build, sign and install: `scripts/phone-build.sh [--install [SERIAL]]` on the Mac (tools in ~/Developer/android-tools,
+      key in ~/Developer/Ultima-signing/ultron-android.p12: never commit or lose it).
+      Verified on an Android 16 emulator through the Mac's real Claude (~1 s a step): timer, volume, open app, dark theme, Wikipedia, weather, delete alarm (no answer = kept; yes = deleted), picture, Stop, no Mac.
+      NOT verified: anything on the Oppo itself, speech, scanning the code, finding the Mac over Wi-Fi, calls, texting (auto mode refuses message tests), torch, power-button start, ColorOS killing the app.
+      Emulator: `sdk/emulator/emulator -avd ultron -no-window -no-audio` with ANDROID_AVD_HOME=~/Developer/android-tools/avd; `--phone-link FILE` writes the link for it. uiautomator dump switches the app's
+      service off: tap by position instead. Switch the service on with its full class name.
 - [x] 3.2.0 (published) Dead click areas, found with the new `--click-test FILE` (launch with `open -n -g … --args -look X --click-test FILE`; presses every button at its centre and corners, then
       slides off so nothing happens; really clicks the Settings menu, the widget list and the AI choice, and puts those back). Worst one: in every look but Original, the Settings menu sat under the
       window's title bar, so "General" and half of "Look" took no clicks; those looks now use their own two columns instead of NavigationSplitView (+ `WindowChrome`). Rules: a button drawn by its own
@@ -146,7 +156,7 @@ The cloud session is Linux and cannot build macOS apps. Builds run on the user's
 - Dev launch flags (Sources/Ultima/DevHooks.swift): `--show-command-bar --query "x" --move N --show-settings
   --show-onboarding --onboarding-step N --settings-pane "Command Bar" --island-demo --expand-island --ask "q" --wait N
   --fan-test --screen-test FILE|read --autoquit-test BUNDLE_ID --island-page home|controls|apps|camera --hud volume|brightness|keyboard|mic
-  --device-demo --cleaning-demo --fullscreen-test --hud-fullscreen-test DIR|none --assistant "request" --spoken --dictation-test DIR --type-test TEXT --assistant-demo typing|listening|thinking|answer|confirm --enter --page-test DIR --mic-test --voice-test FILE.caf --motion-test DIR|none --get-voice --click-test FILE --snapshot DIR --real`.
+  --device-demo --cleaning-demo --fullscreen-test --hud-fullscreen-test DIR|none --assistant "request" --spoken --dictation-test DIR --type-test TEXT --assistant-demo typing|listening|thinking|answer|confirm --enter --page-test DIR --mic-test --voice-test FILE.caf --motion-test DIR|none --get-voice --click-test FILE --phone-link FILE --snapshot DIR --real`.
   `--real` saves windows as the screen shows them; lay them over grey with ffmpeg before judging glows (see-through pixels look solid otherwise). Try a look without saving it: `-look pixel`.
   `--assistant` really runs the request (use harmless ones). `--cleaning-demo` only draws the banner; it never blocks the keyboard. Any dev flag skips onboarding and the Downloads watcher (no prompts). Snapshots render Ultima's own windows to PNG (no Screen Recording needed;
   vibrancy doesn't render in them). The remote session cannot run `screencapture`.

@@ -98,7 +98,7 @@ class Overlay(private val s: UltronService) {
 
     fun status(t: String): Unit = ui {
         statusText?.let { it.text = t; return@ui }
-        val row = LinearLayout(s).apply { gravity = Gravity.CENTER_VERTICAL }
+        val row = LinearLayout(s).apply { isBaselineAligned = false; gravity = Gravity.CENTER_VERTICAL }
         row.addView(Orb(s).apply { busy = true }, LinearLayout.LayoutParams(dp(30), dp(30)))
         val label = text(t, 15f).apply { maxLines = 3; setPadding(dp(12), 0, dp(10), 0) }
         row.addView(label, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -109,7 +109,7 @@ class Overlay(private val s: UltronService) {
     fun ask(q: String, answer: (Boolean) -> Unit): Unit = ui {
         val col = LinearLayout(s).apply { orientation = LinearLayout.VERTICAL }
         col.addView(text(q, 17f, bold = true).apply { maxLines = 8 })
-        val row = LinearLayout(s).apply { gravity = Gravity.END; setPadding(0, dp(14), 0, 0) }
+        val row = LinearLayout(s).apply { isBaselineAligned = false; gravity = Gravity.END; setPadding(0, dp(14), 0, 0) }
         row.addView(pill("No", 0x26FFFFFF, Color.WHITE) { answer(false) })
         row.addView(View(s), LinearLayout.LayoutParams(dp(10), 1))
         row.addView(pill("Yes", Prefs.accent, if (Prefs.ultron) Color.WHITE else Color.BLACK) { answer(true) })
@@ -117,7 +117,7 @@ class Overlay(private val s: UltronService) {
     }
 
     fun answer(t: String, failed: Boolean): Unit = ui {
-        val row = LinearLayout(s)
+        val row = LinearLayout(s).apply { isBaselineAligned = false }   // or the text slides down and loses its last line
         row.addView(text(t, 16f, if (failed) 0xFFFFC9A8.toInt() else Color.WHITE).apply { maxHeight = dp(320); movementMethod = ScrollingMovementMethod(); setPadding(0, dp(4), dp(8), dp(4)) }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         row.addView(pill("✕", 0x1FFFFFFF, Color.WHITE) { s.voice.hush(); hide() }.apply { contentDescription = "Close" })
         show(row)
