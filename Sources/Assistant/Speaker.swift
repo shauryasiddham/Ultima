@@ -37,7 +37,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
         let u = AVSpeechUtterance(string: clean)
         u.voice = voiceID.flatMap(AVSpeechSynthesisVoice.init(identifier:)) ?? Self.bestVoice()
         u.rate = rate
-        if Persona.current == .ultron { u.rate = rate * (UltronManner.current == .villain ? 0.9 : 0.96) }
+        if Persona.current == .ultron { u.rate = rate * (UltronManner.current == .villain ? 0.94 : 0.97) }
         u.prefersAssistiveTechnologySettings = false
         return u
     }
@@ -151,16 +151,16 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
         let region = Locale.current.identifier.replacingOccurrences(of: "_", with: "-")
         let natural = all.filter { $0.quality != .default }
         if Persona.current == .ultron {
-            // American and male: a natural one if you've downloaded it, else the deepest that comes with macOS.
+            // American and male: a natural one if you've downloaded it, else the most even one that comes with macOS.
             return natural.first { $0.language == "en-US" && $0.gender == .male }
-                ?? all.first { $0.identifier.hasSuffix("eloquence.en-US.Rocko") }
+                ?? all.first { $0.identifier.hasSuffix("eloquence.en-US.Reed") }
                 ?? all.first { $0.language == "en-US" && $0.gender == .male } ?? all.first { $0.gender == .male } ?? all.first
         }
         return natural.first { $0.language == region } ?? natural.first ?? AVSpeechSynthesisVoice(language: region) ?? all.first
     }
 }
 
-/// What turns an Apple voice into Ultron: lower, more chest, and a very short echo that rings like metal.
+/// What turns an Apple voice into Ultron: a shade lower, and a very short, faint echo that rings like metal.
 struct MachineVoice {
     static let key = "ultronMetal"
     static let full = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 2)!
@@ -170,26 +170,25 @@ struct MachineVoice {
 
     init(for voice: AVSpeechSynthesisVoice?) {
         let villain = UltronManner.current == .villain
-        // Rocko is already deep (82 Hz); natural men's voices sit around 110.
+        // Only a shade lower than the voice really is: more than this sounded fake. Rocko and Ralph are deep already.
         let deep = voice?.identifier.hasSuffix(".Rocko") == true || voice?.identifier.hasSuffix(".Ralph") == true
-        cents = deep ? (villain ? -150 : 0) : (villain ? -480 : -300)
+        cents = deep ? 0 : (villain ? -120 : -70)
         metal = UserDefaults.standard.object(forKey: Self.key) as? Bool ?? true
     }
 
     func build(in e: AVAudioEngine, format: AVAudioFormat) -> AVAudioPlayerNode {
         let player = AVAudioPlayerNode(), pitch = AVAudioUnitTimePitch(), eq = AVAudioUnitEQ(numberOfBands: 2)
         pitch.pitch = cents
-        eq.bands[0].filterType = .lowShelf; eq.bands[0].frequency = 160; eq.bands[0].gain = 4; eq.bands[0].bypass = false
-        eq.bands[1].filterType = .parametric; eq.bands[1].frequency = 2600; eq.bands[1].bandwidth = 1.2; eq.bands[1].gain = 2.5; eq.bands[1].bypass = false
+        eq.bands[0].filterType = .lowShelf; eq.bands[0].frequency = 160; eq.bands[0].gain = 2; eq.bands[0].bypass = false
+        eq.bands[1].filterType = .parametric; eq.bands[1].frequency = 2600; eq.bands[1].bandwidth = 1.2; eq.bands[1].gain = 1; eq.bands[1].bypass = false
         // The effects refuse the voices' own low sample rates, so a mixer converts first.
         let full = Self.full
         let convert = AVAudioMixerNode()
         var chain: [AVAudioNode] = [convert, pitch, eq]
         if metal {
-            let ring = AVAudioUnitDelay(), room = AVAudioUnitReverb()
-            ring.delayTime = 0.009; ring.feedback = 32; ring.lowPassCutoff = 9000; ring.wetDryMix = 26
-            room.loadFactoryPreset(.smallRoom); room.wetDryMix = 9
-            chain += [ring, room]
+            let ring = AVAudioUnitDelay()
+            ring.delayTime = 0.009; ring.feedback = 12; ring.lowPassCutoff = 7000; ring.wetDryMix = 11
+            chain.append(ring)
         }
         ([player] + chain).forEach { e.attach($0) }
         e.connect(player, to: convert, format: format)

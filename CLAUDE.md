@@ -75,12 +75,15 @@ only ever ask them to copy-paste a command or click something specific.
       (`jarvisLogo` = reactor|bars|hexagon). Verified on the Mac: Calculator and Safari tasks through Claude, folder create + rename,
       delete question (no answer = no; file kept), text question shown. NOT verified: really sending a text, writing an email,
       Esc / talk key stopping a task, the Sign In button, window pictures (Screen Recording), speech.
+- [x] 3.0.1 (published) Ultron's voice: user found 3.0.0 "way too deep and way too robotic", wants natural and understated. Now Reed (or a downloaded en-US man's voice), −70/−120 cents,
+      faint metal. They asked to use Marvel Rivals' Ultron recordings: declined (a real actor's voice; never clone or ship it). Candidate for a natural voice: Kokoro (Apache 2.0, local)
+      through sherpa-onnx v2.0.4; auto mode blocked running the downloaded engine, so it needs the user's yes first. Downloads wait in /tmp/ultvoice on the Mac.
 - [x] 3.0.0 (published) Ultron and looks. Settings › Look: Original, Fancy, Pixelated, Terminal, Minimal (`Look.current`, key `look`) plus a colour theme
       (first preset "Ultron Red"); applies to island, command bar, pop-ups, cards and Settings. `Persona` jarvis|ultron (`assistantPersona`, Ultron by default, switched on once
       via `ultronIntroduced`; each one's colours, logo and voice are kept under `personaStyle.<id>` by `PersonaSwitch`) and `UltronManner` cold|villain. Verified on the Mac: 99 tests,
       pictures of the looks, replies in both manners, ~2% CPU with the island open in every look, silent playback and interrupting of the voice.
       VOICE: macOS lists Siri voices (`com.apple.siri.*`) that apps can't use and silently speaks with Daniel (British) instead: never pick them. Ultron = en-US male natural voice if
-      downloaded, else Eloquence Rocko, rendered with `write` and played through `MachineVoice` (pitch, EQ, 9 ms echo). Effects need 44.1 kHz, so a mixer converts first.
+      downloaded, else Eloquence Reed, rendered with `write` and played through `MachineVoice` (pitch, EQ, 9 ms echo). Effects need 44.1 kHz, so a mixer converts first.
       NOT verified: how the voice sounds to a person, Evan/Nathan (not installed), clicking between Jarvis and Ultron by hand.
 - [x] 2.1.0 (published) Faster Jarvis, measured on the Mac (planning step, median of 6): 2.81 s → 1.35 s. ~1 s of the old wait was the one-shot `claude -p`
       taking that long to EXIT after answering (now a `ClaudeSession`, read until "result", then closed); ~0.4 s is `Brain.getReady()`
