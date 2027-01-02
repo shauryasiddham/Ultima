@@ -31,6 +31,7 @@ import Assistant
 ///   --card-test FILE             show a card from a JSON file
 ///   --card-picture FILE          save the card on screen as a picture at the end of --wait (with --card-test or --assistant)
 ///   --ready                      with --assistant: start Claude 2.5 s before asking, as holding the talk key does
+///   --motion-test DIR            film the real island opening, closing, popping up and answering; log stutters and typing focus
 ///   --voice-test FILE.caf        save what the assistant's voice sounds like, silently
 ///   --real                       with --snapshot: also save each window as the screen shows it
 ///   --tall                       with --snapshot: stretch the settings window so the whole pane shows
@@ -44,7 +45,7 @@ import Assistant
 enum DevHooks {
     static let args = ProcessInfo.processInfo.arguments
     static var isActive: Bool {
-        args.contains { $0.hasPrefix("--show-") || ["--snapshot", "--island-demo", "--expand-island", "--ask", "--fan-test", "--autoquit-test", "--hud", "--device-demo", "--cleaning-demo", "--island-page", "--assistant", "--assistant-demo", "--fullscreen-test", "--hud-fullscreen-test", "--page-test", "--mic-test", "--stress", "--screen-test", "--dictation-test", "--type-test", "--card-test", "--ring-test", "--reminder-test", "--voice-test"].contains($0) }
+        args.contains { $0.hasPrefix("--show-") || ["--snapshot", "--island-demo", "--expand-island", "--ask", "--fan-test", "--autoquit-test", "--hud", "--device-demo", "--cleaning-demo", "--island-page", "--assistant", "--assistant-demo", "--fullscreen-test", "--hud-fullscreen-test", "--page-test", "--mic-test", "--stress", "--screen-test", "--dictation-test", "--type-test", "--card-test", "--ring-test", "--reminder-test", "--voice-test", "--motion-test"].contains($0) }
     }
 
     static func value(_ flag: String) -> String? {
@@ -201,6 +202,7 @@ enum DevHooks {
         if args.contains("--fullscreen-test") { fullScreenTest(app) }
         if let dir = value("--hud-fullscreen-test") { hudFullScreenTest(app, dir: dir) }
         if let dir = value("--page-test") { pageTest(app, dir: dir) }
+        if let dir = value("--motion-test") { motionTest(app, dir: dir) }
         if let rounds = value("--stress").flatMap(Int.init) { stressTest(app, rounds: rounds) }
         if args.contains("--mic-test") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
@@ -290,6 +292,53 @@ enum DevHooks {
             frame += 1
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { NSApp.terminate(nil) }
+    }
+
+    /// Films the island as the screen shows it, logs every stutter, and checks the command bar can be typed in after a change of look.
+    static func motionTest(_ app: AppDelegate, dir: String) {
+        func log(_ s: String) { FileHandle.standardError.write("motion: \(s)\n".data(using: .utf8)!) }
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        typealias Capture = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        guard let f = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return }
+        let capture = unsafeBitCast(f, to: Capture.self)
+        let film = dir != "none"
+        var shots: [(String, CGImage)] = [], now = "start", since = Date(), last = Date()
+        let m = app.island.model
+        func at(_ t: Double, _ name: String, _ act: @escaping () -> Void) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + t) {
+                now = name; since = Date()
+                act()
+                log(String(format: "%@: the action itself took %.0f ms", name, Date().timeIntervalSince(since) * 1000))
+            }
+        }
+        at(1.0, "open") { app.island.open() }
+        at(2.4, "page") { withAnimation(Motion.island) { m.page = .controls } }
+        at(3.6, "close") { withAnimation(Motion.island) { m.expanded = false } }
+        at(5.0, "hud") { m.showHUD(.volume, value: 0.4) }
+        at(7.2, "answer") { app.jarvis.preview(.answer); app.jarvis.testPlaying { _ in } }
+        at(9.5, "done") {}
+        Timer.scheduledTimer(withTimeInterval: film ? 0.025 : 0.004, repeats: true) { _ in
+            let t = Date(), gap = t.timeIntervalSince(last)
+            if gap > (film ? 0.06 : 0.02) { log(String(format: "stutter %.0f ms, %.2f s into %@", gap * 1000, t.timeIntervalSince(since), now)) }
+            last = t
+            guard film, now != "start", now != "done", t.timeIntervalSince(since) < (now == "hud" ? 1.6 : 0.8) else { return }
+            guard let w = NSApp.windows.first(where: { $0.isVisible && String(describing: type(of: $0)).contains("Island") }) else { return }
+            if let i = capture(.null, 8, UInt32(w.windowNumber), 1 | 16)?.takeRetainedValue() { shots.append((String(format: "%@-%.3f", now, t.timeIntervalSince(since)), i)) }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
+            for (name, i) in shots { try? NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/\(name).png")) }
+            let usual = Look.current
+            app.commandBar.show()
+            func typing() -> String { NSApp.windows.first { $0.isKeyWindow }.map { "\(type(of: $0)), cursor in \($0.firstResponder.map { String(describing: type(of: $0)) } ?? "nothing")" } ?? "no window" }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                log("command bar: \(typing())"); app.commandBar.hide()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                    Look.current = usual == .pixel ? .fancy : .pixel
+                    app.commandBar.show()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { log("command bar after a new look: \(typing())"); NSApp.terminate(nil) }
+                }
+            }
+        }
     }
 
     /// Puts a test window in and out of full screen a few times and logs whether the island is on screen.
