@@ -63,7 +63,7 @@ struct AssistantRow: View {
             } else if state.phase == .answer && !state.done.isEmpty {
                 HStack(spacing: 6) {
                     ForEach(Array(state.done.prefix(4).enumerated()), id: \.offset) { _, item in
-                        Label(item, systemImage: "checkmark")
+                        Label { Text(item) } icon: { Glyph("checkmark") }
                             .uiFont(10.5, .semibold)
                             .lineLimit(1)
                             .padding(.horizontal, 8).padding(.vertical, 4)
@@ -187,9 +187,9 @@ public struct JarvisLogo: View {
         .accessibilityLabel(Persona.current.name)
     }
 
-    /// Drawn 22 squares wide, then blown up (Pixelated look).
+    /// Drawn 20 squares wide, then blown up (Pixelated look).
     @MainActor private static func tiny(_ v: some View) -> NSImage? {
-        let r = ImageRenderer(content: v.frame(width: 22, height: 22))
+        let r = ImageRenderer(content: v.frame(width: 20, height: 20))
         r.scale = 1
         return r.nsImage
     }

@@ -31,6 +31,7 @@ import Assistant
 ///   --card-test FILE             show a card from a JSON file
 ///   --card-picture FILE          save the card on screen as a picture at the end of --wait (with --card-test or --assistant)
 ///   --ready                      with --assistant: start Claude 2.5 s before asking, as holding the talk key does
+///   --real                       with --snapshot: also save each window as the screen shows it
 ///   --tall                       with --snapshot: stretch the settings window so the whole pane shows
 ///   --ring-test                  ring a spot on screen, as "show me how" does
 ///   --reminder-test TEXT         show a reminder as if it were due now
@@ -371,6 +372,14 @@ enum DevHooks {
         DispatchQueue.main.asyncAfter(deadline: .now() + 12) { log("done, \(frame) frames; island windows \(before == app.island.panelNumbers ? "kept" : "REBUILT") \(before) -> \(app.island.panelNumbers)"); NSApp.terminate(nil) }
     }
 
+    /// One of Ultima's own windows as the screen shows it (shadows, glass). An app may always do this with its own windows.
+    private static func onScreen(_ w: NSWindow) -> Data? {
+        typealias Capture = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        guard let f = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return nil }
+        let image = unsafeBitCast(f, to: Capture.self)(.null, 8, UInt32(w.windowNumber), 1 | 8)?.takeRetainedValue()   // this window only, sharp, no frame
+        return image.flatMap { NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:]) }
+    }
+
     static func snapshot(to dir: String) {
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         if CommandLine.arguments.contains("--tall") {
@@ -388,6 +397,9 @@ enum DevHooks {
             let name = kind.contains("Island") ? "island" : window is NSPanel ? "commandbar" : window.title
             let file = "\(dir)/\(n)-\(name.replacingOccurrences(of: " ", with: "_")).png"
             try? png.write(to: URL(fileURLWithPath: file))
+            if args.contains("--real"), let real = onScreen(window) {
+                try? real.write(to: URL(fileURLWithPath: file.replacingOccurrences(of: ".png", with: "-real.png")))
+            }
             n += 1
         }
         FileHandle.standardError.write("snapshot: wrote \(n) image(s) to \(dir)\n".data(using: .utf8)!)

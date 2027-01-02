@@ -58,11 +58,18 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationSplitView {
-            List(Pane.allCases, selection: $pane) { p in
-                Label { Text(p.title).uiFont(13) } icon: { Glyph(p.symbol).uiFont(13, .medium).foregroundStyle(Palette.accent) }.tag(p)
+            Group {
+                if appearance.look == .classic {
+                    List(Pane.allCases, selection: $pane) { label($0).tag($0) }
+                } else {
+                    // macOS always colours a list's selection itself, so the other looks bring their own.
+                    ScrollView {
+                        VStack(spacing: Space.xxs) { ForEach(Pane.allCases) { row($0) } }
+                            .padding(Space.s + 2)
+                    }
+                    .background { WindowBackdrop().overlay(Color.black.opacity(appearance.look.isDark ? 0.25 : 0.04)).ignoresSafeArea() }
+                }
             }
-            .scrollContentBackground(appearance.look == .classic ? .automatic : .hidden)
-            .background { if appearance.look != .classic { WindowBackdrop().overlay(Color.black.opacity(appearance.look.isDark ? 0.25 : 0.04)).ignoresSafeArea() } }
             .navigationSplitViewColumnWidth(180)
         } detail: {
             Group {
@@ -98,6 +105,27 @@ struct SettingsView: View {
         .tint(Palette.accent)
         .background(WindowBackdrop().ignoresSafeArea())
         .frame(minWidth: 740, minHeight: 540)
+    }
+
+    private func label(_ p: Pane) -> some View {
+        Label { Text(p.title).uiFont(13) } icon: { Glyph(p.symbol).uiFont(13, .medium).foregroundStyle(Palette.accent) }
+    }
+
+    private func row(_ p: Pane) -> some View {
+        let chosen = (pane ?? .general) == p
+        return Button { pane = p } label: {
+            HStack(spacing: Space.s) {
+                Glyph(p.symbol).uiFont(13, .medium).foregroundStyle(Palette.accent).frame(width: 20)
+                Text(p.title).uiFont(13, chosen ? .semibold : .regular)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, Space.s)
+            .frame(height: 30)
+            .background { if chosen { Box(8).fill(Palette.accent.opacity(0.2)).overlay(Box(8).strokeBorder(Palette.accent.opacity(0.7), lineWidth: appearance.look == .pixel ? 2 : 1)) } }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 }
 

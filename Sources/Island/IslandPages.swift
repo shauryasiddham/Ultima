@@ -403,6 +403,7 @@ struct IslandSlider: View {
                         Spacer()
                         Text("\(Int((v * 100).rounded()))%")
                             .uiFont(11, .semibold, digits: true)   // no .numericText: it leaks
+                            .shadow(color: .black.opacity(v > 0.9 ? 0.7 : 0), radius: 2)   // over a bright fill
                             .opacity(0.85)
                             .padding(.trailing, 12)
                     } else {
