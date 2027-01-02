@@ -25,8 +25,8 @@ public final class NaturalVoice: ObservableObject {
     private struct Part { let name: String, url: String, sha: String, size: Double, keep: [String] }
     private static let parts = [
         Part(name: "engine",
-             url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-v2.0.4-osx-arm64-shared-lib.tar.bz2",
-             sha: "9a4eed2cc5315d1de1edd5bba8c826605f1c2e319410c50c900f1b5df172751c", size: 9,
+             url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-v1.13.8-osx-arm64-shared-lib.tar.bz2",
+             sha: "ae77050cdae565496059d96f5ab33d77b397a0864282a4e4a26e3b3b3effb948", size: 9,
              keep: ["lib/libsherpa-onnx-c-api.dylib", "lib/libonnxruntime.dylib"]),
         Part(name: "kokoro",
              url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-multi-lang-v1_0.tar.bz2",
@@ -35,7 +35,7 @@ public final class NaturalVoice: ObservableObject {
     ]
 
     static let folder = AppPaths.support.appendingPathComponent("Voice", isDirectory: true)
-    private static let mark = folder.appendingPathComponent("ready-1")
+    private static let mark = folder.appendingPathComponent("ready-2")
     static var isInstalled: Bool { FileManager.default.fileExists(atPath: mark.path) }
 
     private var task: Task<Void, Never>?

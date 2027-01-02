@@ -5,7 +5,8 @@
 //   in:  one line per sentence or answer, "SPEAKER SPEED TEXT". An empty line only interrupts the one being spoken.
 //   out: for every line with text: blocks of [int32 count][int32 rate][count floats], ended by a block with count 0.
 //
-// The structs below are the C interface of sherpa-onnx 2.0.4 (Apache 2.0). They must match the engine Ultima downloads.
+// The structs below are the C interface of sherpa-onnx 1.13.8 (Apache 2.0). They must match the engine Ultima downloads.
+// Don't move to 2.x: it leaves out every word that isn't in its list ("degrees", names of apps) instead of sounding it out.
 #include <dlfcn.h>
 #include <poll.h>
 #include <stdint.h>
@@ -17,7 +18,7 @@
 typedef struct { const char *model, *lexicon, *tokens, *data_dir; float noise_scale, noise_scale_w, length_scale; const char *dict_dir; } Vits;
 typedef struct { const char *acoustic_model, *vocoder, *lexicon, *tokens, *data_dir; float noise_scale, length_scale; const char *dict_dir; } Matcha;
 typedef struct { const char *model, *voices, *tokens, *data_dir; float length_scale; const char *dict_dir, *lexicon, *lang; } Kokoro;
-typedef struct { const char *model, *voices, *tokens, *data_dir; float length_scale; const char *lexicon; } Kitten;
+typedef struct { const char *model, *voices, *tokens, *data_dir; float length_scale; } Kitten;
 typedef struct { const char *tokens, *encoder, *decoder, *vocoder, *data_dir, *lexicon; float feat_scale, t_shift, target_rms, guidance_scale; } Zipvoice;
 typedef struct { const char *lm_flow, *lm_main, *encoder, *decoder, *text_conditioner, *vocab_json, *token_scores_json; int32_t cache; } Pocket;
 typedef struct { const char *duration_predictor, *text_encoder, *vector_estimator, *vocoder, *tts_json, *unicode_indexer, *voice_style; } Supertonic;
@@ -28,7 +29,7 @@ typedef struct {
 typedef struct { Model model; const char *rule_fsts; int32_t max_num_sentences; const char *rule_fars; float silence_scale; } Config;
 typedef struct {
   float silence_scale, speed; int32_t sid; const float *reference_audio; int32_t reference_audio_len, reference_sample_rate;
-  const char *reference_text; int32_t num_steps; const char *extra; const int32_t *phonemes, *phoneme_lens; int32_t spare[8];
+  const char *reference_text; int32_t num_steps; const char *extra;
 } Say;
 typedef int32_t (*Heard)(const float *, int32_t, float, void *);
 

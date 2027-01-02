@@ -275,8 +275,9 @@ struct MachineVoice {
     private let cents: Float
     private let metal: Bool
     private var ringing: Float = 11
+    private var louder: Float = 0
 
-    private init(cents: Float, metal: Bool, ringing: Float) { self.cents = cents; self.metal = metal; self.ringing = ringing }
+    private init(cents: Float, metal: Bool, ringing: Float) { self.cents = cents; self.metal = metal; self.ringing = ringing; louder = 6 }
 
     /// For the natural voice: barely touched, or it stops being natural. Jarvis's isn't touched at all.
     static func natural() -> MachineVoice {
@@ -298,6 +299,7 @@ struct MachineVoice {
         pitch.pitch = cents
         eq.bands[0].filterType = .lowShelf; eq.bands[0].frequency = 160; eq.bands[0].gain = 2; eq.bands[0].bypass = false
         eq.bands[1].filterType = .parametric; eq.bands[1].frequency = 2600; eq.bands[1].bandwidth = 1.2; eq.bands[1].gain = 1; eq.bands[1].bypass = false
+        eq.globalGain = louder   // the natural voice is quieter than Apple's
         // The effects refuse the voices' own low sample rates, so a mixer converts first.
         let full = Self.full
         let convert = AVAudioMixerNode()
