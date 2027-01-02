@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -42,7 +43,7 @@ class MainActivity : ComponentActivity() {
     private val allow = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { Prefs.changes.intValue++ }
 
     override fun onCreate(b: Bundle?) {
-        super.onCreate(b); enableEdgeToEdge()
+        super.onCreate(b); enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
         setContent { MaterialTheme(darkColorScheme(primary = Color(Prefs.accent), surface = Color(0xFF161012), background = Color(0xFF0B0708))) { Page() } }
         read(intent)
     }

@@ -70,6 +70,8 @@ class Overlay(private val s: UltronService) {
         wm.addView(v, p); bubble = v
     }
 
+    fun hideBubble(yes: Boolean): Unit = ui { bubble?.visibility = if (yes) View.GONE else View.VISIBLE }
+
     private fun text(t: String, size: Float, color: Int = Color.WHITE, bold: Boolean = false) = TextView(s).apply {
         text = t; textSize = size; setTextColor(color); setLineSpacing(0f, 1.12f); if (bold) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     }

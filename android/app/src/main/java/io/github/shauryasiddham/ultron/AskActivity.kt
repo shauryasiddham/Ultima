@@ -105,7 +105,9 @@ class AskActivity : ComponentActivity() {
         window.decorView.postDelayed({ s?.agent?.start(t.trim()) }, 180)
     }
 
-    override fun onStop() { super.onStop(); ear?.destroy(); ear = null; if (!sent) { UltronService.here?.agent?.letGo(); if (!isChangingConfigurations) finish() } }
+    /** The round button would sit on top of the panel. */
+    override fun onStart() { super.onStart(); UltronService.here?.overlay?.hideBubble(true) }
+    override fun onStop() { super.onStop(); UltronService.here?.overlay?.hideBubble(false); ear?.destroy(); ear = null; if (!sent) { UltronService.here?.agent?.letGo(); if (!isChangingConfigurations) finish() } }
 
     @Composable private fun Panel() {
         val accent = Color(Prefs.accent)
