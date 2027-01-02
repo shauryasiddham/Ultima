@@ -62,6 +62,7 @@ struct SettingsView: View {
                 Label { Text(p.title).uiFont(13) } icon: { Glyph(p.symbol).uiFont(13, .medium).foregroundStyle(Palette.accent) }.tag(p)
             }
             .scrollContentBackground(appearance.look == .classic ? .automatic : .hidden)
+            .background { if appearance.look != .classic { WindowBackdrop().overlay(Color.black.opacity(appearance.look.isDark ? 0.25 : 0.04)).ignoresSafeArea() } }
             .navigationSplitViewColumnWidth(180)
         } detail: {
             Group {

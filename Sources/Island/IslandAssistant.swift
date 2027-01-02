@@ -174,24 +174,40 @@ public struct JarvisLogo: View {
     private var still: Bool { phase == .answer || phase == .confirm || phase == .typing }
 
     public var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: still)) { context in
+        let pixel = Look.current == .pixel
+        TimelineView(.animation(minimumInterval: pixel ? 1.0 / 12 : 1.0 / 60, paused: still)) { context in
             let t = still ? 0 : context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600)
             let level = phase == .listening ? voice.level : 0
-            Canvas { c, size in
-                let side = min(size.width, size.height)
-                c.translateBy(x: size.width / 2, y: size.height / 2)
-                let paint = GraphicsContext.Shading.linearGradient(
-                    Gradient(colors: [colors.first ?? .blue, colors.last ?? .cyan]),
-                    startPoint: CGPoint(x: -side / 2, y: -side / 2), endPoint: CGPoint(x: side / 2, y: side / 2))
-                switch style {
-                case .reactor: reactor(&c, side / 2, t, level, paint)
-                case .bars: bars(&c, side, t, level, paint)
-                case .hexagon: hexagon(&c, side / 2, t, level, paint)
-                case .eyes: eyes(&c, side / 2, t, level, paint)
-                }
+            if pixel, let small = Self.tiny(drawing(t, level)) {
+                Image(nsImage: small).resizable().interpolation(.none).aspectRatio(contentMode: .fit)
+            } else {
+                drawing(t, level)
             }
         }
         .accessibilityLabel(Persona.current.name)
+    }
+
+    /// Drawn 22 squares wide, then blown up (Pixelated look).
+    @MainActor private static func tiny(_ v: some View) -> NSImage? {
+        let r = ImageRenderer(content: v.frame(width: 22, height: 22))
+        r.scale = 1
+        return r.nsImage
+    }
+
+    private func drawing(_ t: Double, _ level: Double) -> some View {
+        Canvas { c, size in
+            let side = min(size.width, size.height)
+            c.translateBy(x: size.width / 2, y: size.height / 2)
+            let paint = GraphicsContext.Shading.linearGradient(
+                Gradient(colors: [colors.first ?? .blue, colors.last ?? .cyan]),
+                startPoint: CGPoint(x: -side / 2, y: -side / 2), endPoint: CGPoint(x: side / 2, y: side / 2))
+            switch style {
+            case .reactor: reactor(&c, side / 2, t, level, paint)
+            case .bars: bars(&c, side, t, level, paint)
+            case .hexagon: hexagon(&c, side / 2, t, level, paint)
+            case .eyes: eyes(&c, side / 2, t, level, paint)
+            }
+        }
     }
 
     private func arc(_ r: CGFloat, _ from: Double, _ to: Double) -> Path {

@@ -6,7 +6,7 @@ import CoreText
 // Views never ask which look is on: they use Pill, Dot, Box, Glyph, uiFont and the surfaces in Surfaces.swift.
 // Everything is read when a view is drawn, so a change is shown by giving the root view a new `.id`.
 
-public enum Look: String, CaseIterable, Identifiable {
+public enum Look: String, CaseIterable, Identifiable, Sendable {
     case classic, fancy, pixel, terminal, minimal
     public var id: String { rawValue }
     public static let key = "look"
@@ -83,8 +83,8 @@ public enum Theme {
         var c = ns(start)
         for _ in 0..<12 {
             let l = luminance(c)
-            if dark ? l >= 0.24 : l <= 0.2 { break }
-            c = mix(c, dark ? white : black, 0.1)
+            if dark ? l >= 0.17 : l <= 0.2 { break }
+            c = mix(c, dark ? white : black, 0.06)
         }
         return c
     }
@@ -102,11 +102,11 @@ public extension Color {
 // MARK: - Fonts
 
 public enum Fonts {
-    public static let pixelFamily = "Pixelify Sans"
+    public static let pixelFamily = "Jersey 10"
 
     /// Makes the pixel font (SIL Open Font License, shipped inside the app) available. Call before anything is drawn.
     public static func register() {
-        guard let url = Bundle.main.url(forResource: "PixelifySans", withExtension: "ttf") else { return }
+        guard let url = Bundle.main.url(forResource: "PixelFont", withExtension: "ttf") else { return }
         CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
     }
 }
@@ -117,7 +117,7 @@ public extension Font {
         switch look {
         case .classic: return .system(size: size, weight: weight, design: rounded ? .rounded : .default)
         case .fancy: return .system(size: size, weight: weight, design: .rounded)
-        case .pixel: return .custom(Fonts.pixelFamily, fixedSize: size * 1.06).weight(weight == .regular ? .regular : .medium)
+        case .pixel: return .custom(Fonts.pixelFamily, fixedSize: size * 1.24)
         case .terminal: return .system(size: size * 0.92, weight: weight == .regular ? .regular : .medium, design: .monospaced)
         case .minimal: return .system(size: size, weight: weight == .bold ? .semibold : (weight == .semibold ? .medium : .regular))
         }
@@ -310,7 +310,7 @@ enum PixelIcons {
         let key = "\(name)|\(size)|\(weight)|\(level ?? -1)" as NSString
         if let hit = cache.object(forKey: key) { return hit }
         // The size of one square: whole or half points, so each is sharp on a Retina screen.
-        let block = max(1, (size / 11 * 2).rounded() / 2)
+        let block = size < 16 ? 1 : max(1.5, (size / 11 * 2).rounded() / 2)
         let w: NSFont.Weight = weight == .bold || weight == .semibold ? .bold : .semibold
         let base = level.map { NSImage(systemSymbolName: name, variableValue: $0, accessibilityDescription: nil) } ?? NSImage(systemSymbolName: name, accessibilityDescription: nil)
         guard let symbol = base?.withSymbolConfiguration(.init(pointSize: size * 1.08, weight: w)) else { return nil }

@@ -366,7 +366,7 @@ struct ResultRow: View {
         var runIsMatch = false
         func flush() {
             guard !run.isEmpty else { return }
-            text = text + (runIsMatch ? Text(run).fontWeight(.semibold) : Text(run))
+            text = text + (runIsMatch ? (Look.current == .pixel ? Text(run).foregroundColor(.neon) : Text(run).fontWeight(.semibold)) : Text(run))
             run = ""
         }
         for (i, ch) in item.title.enumerated() {

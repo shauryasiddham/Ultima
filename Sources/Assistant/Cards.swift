@@ -178,7 +178,7 @@ final class CardPanel: NSPanel, WKNavigationDelegate, WKScriptMessageHandler {
         return String(format: "#%02x%02x%02x", Int((s.redComponent * 255).rounded()), Int((s.greenComponent * 255).rounded()), Int((s.blueComponent * 255).rounded()))
     }
 
-    private static let pixelFont = Bundle.main.url(forResource: "PixelifySans", withExtension: "ttf").flatMap { try? Data(contentsOf: $0) }?.base64EncodedString()
+    private static let pixelFont = Bundle.main.url(forResource: "PixelFont", withExtension: "ttf").flatMap { try? Data(contentsOf: $0) }?.base64EncodedString()
 
     func show(_ c: Card) {
         card = c

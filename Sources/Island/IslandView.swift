@@ -79,7 +79,7 @@ struct IslandView: View {
         /// The tab bar floating under the open island (part of its hover area).
         static let tabBar: CGFloat = 40
         static let tabGap: CGFloat = 8
-        static let controlsWidget: CGFloat = 86
+        static let controlsWidget: CGFloat = 94
         static let assistantWidget: CGFloat = 56
         static let batteryWidget: CGFloat = 92
     }

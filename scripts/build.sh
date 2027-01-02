@@ -31,7 +31,7 @@ cp "$ICON_CACHE" "$APP/Contents/Resources/AppIcon.icns"
 mkdir -p "$APP/Contents/Helpers"
 cp "$BIN_DIR/UltimaFanHelper" "$APP/Contents/Helpers/UltimaFanHelper"
 cp Support/card.html "$APP/Contents/Resources/card.html"
-cp Support/PixelifySans.ttf Support/PixelifySans-OFL.txt "$APP/Contents/Resources/"
+cp Support/PixelFont.ttf Support/PixelFont-License.txt "$APP/Contents/Resources/"
 cp scripts/install-fan-helper.sh "$APP/Contents/Resources/install-fan-helper.sh"
 chmod 755 "$APP/Contents/Resources/install-fan-helper.sh"
 # Embed any frameworks SwiftPM produced (Sparkle, later).

@@ -357,7 +357,10 @@ public struct IslandBackground: View {
         let fade = LinearGradient(colors: [.clear, .white], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.4))
         switch Look.current {
         case .fancy:
-            RunningLight(shape: shape, colors: [appearance.startColor, appearance.endColor]).mask(fade.padding(-12))
+            // Not along the top, where the island meets the notch.
+            RunningLight(shape: shape, colors: [appearance.startColor, appearance.endColor])
+                .mask(VStack(spacing: 0) { Color.clear.frame(height: notchHeight * 0.5); LinearGradient(colors: [.clear, .white], startPoint: .top, endPoint: .bottom).frame(height: 26); Color.white }
+                    .padding(.horizontal, -12).padding(.bottom, -12))
         case .pixel:
             ZStack {
                 shape.stroke(appearance.startColor, lineWidth: 10)

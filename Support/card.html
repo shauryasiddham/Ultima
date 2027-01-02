@@ -59,7 +59,7 @@ details{margin-top:8px;color:var(--ink2);font-size:12.5px}summary{cursor:default
 .draw svg{width:100%;height:auto}
 /* The looks from Settings. Chart colours stay the same in all of them, because they were checked for colour blindness. */
 body.pixel,body.terminal{--panel:#16161f;--button:#20202c;--line:#30303d}body.terminal{--panel:#0c1110;--button:#131a18;--line:#26302d}
-body.pixel{font-family:"Pixelify Sans",system-ui;font-size:15px;-webkit-font-smoothing:none}body.terminal{font-family:ui-monospace,Menlo,monospace;font-size:13px}
+body.pixel{font-family:"Jersey 10",system-ui;font-size:17.5px}body.terminal{font-family:ui-monospace,Menlo,monospace;font-size:13px}
 body.fancy{font-family:ui-rounded,-apple-system,system-ui;background:radial-gradient(120% 90% at 0 0,color-mix(in srgb,var(--a) 20%,transparent),transparent 60%) fixed var(--bg)}
 body.pixel .stat,body.pixel .q,body.pixel .maths,body.pixel .stage,body.pixel .diff,body.pixel button,body.pixel .tip,body.pixel code,body.pixel .steps li:before,body.pixel .ev:before,body.pixel .legend i,
 body.terminal .stat,body.terminal .q,body.terminal .maths,body.terminal .stage,body.terminal .diff,body.terminal button,body.terminal .tip,body.terminal code,body.terminal .steps li:before,body.terminal .legend i{border-radius:0}
@@ -374,7 +374,7 @@ async function dress(look,bg,a,font){
   document.body.className=look
   const r=document.documentElement.style;r.setProperty('--bg',bg)
   if(look!=='classic')r.setProperty('--a',a);else r.removeProperty('--a')
-  if(font&&![...document.fonts].some(f=>f.family.includes('Pixelify'))){try{const f=new FontFace('Pixelify Sans','url(data:font/ttf;base64,'+font+')',{weight:'400 700'});await f.load();document.fonts.add(f)}catch(e){}}
+  if(font&&![...document.fonts].some(f=>f.family.includes('Jersey'))){try{const f=new FontFace('Jersey 10','url(data:font/ttf;base64,'+font+')');await f.load();document.fonts.add(f)}catch(e){}}
 }
 function show(c){card=c;render(true)}
 // Saved pictures carry the title, which normally sits in the window's own bar.

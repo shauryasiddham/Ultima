@@ -55,7 +55,7 @@ public enum Palette {
 
     public static var textPrimary: Color { Look.current == .terminal ? .ink : .primary }
     public static var textSecondary: Color { Look.current == .terminal ? .ink.opacity(0.68) : .secondary }
-    public static var textTertiary: Color { Look.current == .terminal ? .ink.opacity(0.5) : Color(nsColor: .tertiaryLabelColor) }
+    public static var textTertiary: Color { Look.current == .classic || Look.current == .minimal ? Color(nsColor: .tertiaryLabelColor) : textPrimary.opacity(0.55) }
 
     /// Row highlight in lists (selection glides between rows).
     public static let selection = Color(light: .init(white: 0, alpha: 0.075),

@@ -22,7 +22,7 @@ struct LookPane: View {
             }
 
             Section {
-                LabeledContent("Colors") { ThemeColors(appearance: appearance) }
+                LabeledContent("Theme") { ThemeColors(appearance: appearance) }
                 IslandPreview(appearance: appearance)
                     .frame(height: 176)
                     .listRowInsets(EdgeInsets())
