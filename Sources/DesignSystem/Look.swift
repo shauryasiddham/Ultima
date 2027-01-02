@@ -136,7 +136,8 @@ public extension View {
     /// Sets the font for text and the size for `Glyph`s.
     func uiFont(_ size: CGFloat, _ weight: Font.Weight = .regular, rounded: Bool = false, digits: Bool = false, look: Look = .current) -> some View {
         let f = Font.ui(size, weight, rounded: rounded, look: look)
-        return font(digits ? f.monospacedDigit() : f).environment(\.glyphSize, size).environment(\.glyphWeight, weight)
+        return font(digits && look != .pixel ? f.monospacedDigit() : f)   // equal widths squash the pixel digits
+            .environment(\.glyphSize, size).environment(\.glyphWeight, weight)
     }
 }
 
