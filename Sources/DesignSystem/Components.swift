@@ -106,6 +106,32 @@ public struct SectionHeader: View {
 
 // MARK: - Buttons
 
+/// Lets `--click-test` see that a press arrived, without the button doing anything.
+public enum PressProbe {
+    public static var seen: (() -> Void)?
+}
+
+public extension View {
+    /// Goes on everything in a button style that reacts to presses.
+    func reportsPress(_ down: Bool) -> some View {
+        onChange(of: down) { _, d in if d { PressProbe.seen?() } }
+    }
+}
+
+/// A button drawn by its own label. Its whole box takes the click, not just what's painted in it (which is all `.plain`
+/// does), and it dims while pressed. `least` gives small symbols a comfortable target.
+public struct BoxButtonStyle: ButtonStyle {
+    let least: CGFloat
+    public init(least: CGFloat = 0) { self.least = least }
+    public func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .frame(minWidth: least, minHeight: least)
+            .contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.65 : 1)
+            .reportsPress(configuration.isPressed)
+    }
+}
+
 public struct PrimaryButtonStyle: ButtonStyle {
     public init() {}
     public func makeBody(configuration: Configuration) -> some View {
@@ -118,6 +144,8 @@ public struct PrimaryButtonStyle: ButtonStyle {
                 Box(Radius.medium)
                     .fill(Palette.accent)
             )
+            .contentShape(Rectangle())
+            .reportsPress(configuration.isPressed)
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(Motion.snappy, value: configuration.isPressed)
     }
@@ -135,6 +163,8 @@ public struct QuietButtonStyle: ButtonStyle {
                 Box(Radius.medium)
                     .fill(configuration.isPressed ? Palette.selection : .clear)
             )
+            .contentShape(Rectangle())
+            .reportsPress(configuration.isPressed)
     }
 }
 
@@ -159,4 +189,10 @@ public struct SymbolTile: View {
                     .foregroundStyle(Look.current == .terminal ? Color.neon : .white)
             )
     }
+}
+
+/// TEMPORARY: today's behaviour with the probe.
+public struct OldPlain: ButtonStyle {
+    public init() {}
+    public func makeBody(configuration: Configuration) -> some View { configuration.label.reportsPress(configuration.isPressed) }
 }

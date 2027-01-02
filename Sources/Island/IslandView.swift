@@ -696,7 +696,7 @@ struct IslandView: View {
                 .uiFont(18, .semibold, digits: true)
                 .foregroundStyle(.orange)
             Button { model.cancelTimer(t.id) } label: { Glyph("xmark.circle.fill").uiFont(15) }
-                .buttonStyle(.plain).foregroundStyle(Color.ink.opacity(0.45))
+                .buttonStyle(OldPlain()).foregroundStyle(Color.ink.opacity(0.45))
         }
         .padding(.horizontal, 14)
         .frame(maxHeight: .infinity)
@@ -826,7 +826,7 @@ struct AnswerCard: View {
                 .buttonStyle(IslandButtonStyle())
                 .disabled(service.text.isEmpty)
                 Button { service.cancel(); dismiss() } label: { Glyph("xmark.circle.fill") }
-                    .buttonStyle(.plain).foregroundStyle(Color.ink.opacity(0.5))
+                    .buttonStyle(OldPlain()).foregroundStyle(Color.ink.opacity(0.5))
             }
             ScrollView {
                 Text(answerText)
@@ -1023,6 +1023,8 @@ struct IslandButtonStyle: ButtonStyle {
                 }
             }
             .foregroundStyle(prominent && (!themed || look == .terminal) ? Color.black : Color.ink)
+            .contentShape(Rectangle())
+            .reportsPress(down)
             .scaleEffect(down ? 0.94 : 1)
             .animation(Motion.snappy, value: down)
     }
@@ -1055,6 +1057,7 @@ struct IslandPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .foregroundStyle(Color.ink)
+            .reportsPress(configuration.isPressed)
             .scaleEffect(configuration.isPressed ? 0.9 : 1)
             .opacity(configuration.isPressed ? 0.8 : 1)
             .animation(Motion.snappy, value: configuration.isPressed)

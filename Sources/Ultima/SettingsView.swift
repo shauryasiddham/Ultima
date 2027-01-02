@@ -44,6 +44,9 @@ struct SettingsView: View {
         }
     }
 
+    /// For tests: shows the pane in the notification.
+    static let goTo = Notification.Name("ultima.settings.pane")
+
     let app: AppDelegate
     @State private var pane: Pane?
     @ObservedObject private var appearance: IslandAppearance
@@ -101,6 +104,7 @@ struct SettingsView: View {
             .navigationTitle((pane ?? .general).title)
             .toolbarBackground(appearance.look == .classic ? .automatic : .hidden, for: .windowToolbar)
         }
+        .onReceive(NotificationCenter.default.publisher(for: Self.goTo)) { if let p = $0.object as? Pane { pane = p } }
         .uiFont(13)
         .foregroundStyle(Palette.textPrimary)
         .tint(Palette.accent)
@@ -125,7 +129,7 @@ struct SettingsView: View {
             .background { if chosen { Box(8).fill(Palette.accent.opacity(0.2)).overlay(Box(8).strokeBorder(Palette.accent.opacity(0.7), lineWidth: appearance.look == .pixel ? 2 : 1)) } }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(OldPlain())
         .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 }
@@ -194,7 +198,7 @@ struct CommandBarPane: View {
                             engine.usage.update { $0.removeAlias(entry.alias) }
                             reload()
                         } label: { Glyph("minus.circle.fill").foregroundStyle(Palette.textTertiary) }
-                        .buttonStyle(.plain)
+                        .buttonStyle(OldPlain())
                     }
                 }
                 HStack {

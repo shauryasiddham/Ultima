@@ -177,7 +177,7 @@ struct EditableRow: View {
             Button(action: remove) {
                 Glyph("minus.circle.fill").foregroundStyle(Palette.textTertiary)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(OldPlain())
         }
     }
 }

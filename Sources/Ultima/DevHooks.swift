@@ -32,6 +32,7 @@ import Assistant
 ///   --card-picture FILE          save the card on screen as a picture at the end of --wait (with --card-test or --assistant)
 ///   --ready                      with --assistant: start Claude 2.5 s before asking, as holding the talk key does
 ///   --get-voice                    download the natural voice and quit
+///   --click-test                   press every button (centre and corners) and slide off again, so nothing happens; lists the dead ones
 ///   --motion-test DIR            film the real island opening, closing, popping up and answering; log stutters and typing focus
 ///   --voice-test FILE.caf        save what the assistant's voice sounds like, silently
 ///   --real                       with --snapshot: also save each window as the screen shows it
@@ -46,7 +47,7 @@ import Assistant
 enum DevHooks {
     static let args = ProcessInfo.processInfo.arguments
     static var isActive: Bool {
-        args.contains { $0.hasPrefix("--show-") || ["--snapshot", "--island-demo", "--expand-island", "--ask", "--fan-test", "--autoquit-test", "--hud", "--device-demo", "--cleaning-demo", "--island-page", "--assistant", "--assistant-demo", "--fullscreen-test", "--hud-fullscreen-test", "--page-test", "--mic-test", "--stress", "--screen-test", "--dictation-test", "--type-test", "--card-test", "--ring-test", "--reminder-test", "--voice-test", "--motion-test", "--get-voice"].contains($0) }
+        args.contains { $0.hasPrefix("--show-") || ["--snapshot", "--island-demo", "--expand-island", "--ask", "--fan-test", "--autoquit-test", "--hud", "--device-demo", "--cleaning-demo", "--island-page", "--assistant", "--assistant-demo", "--fullscreen-test", "--hud-fullscreen-test", "--page-test", "--mic-test", "--stress", "--screen-test", "--dictation-test", "--type-test", "--card-test", "--ring-test", "--reminder-test", "--voice-test", "--motion-test", "--get-voice", "--click-test"].contains($0) }
     }
 
     static func value(_ flag: String) -> String? {
@@ -210,6 +211,7 @@ enum DevHooks {
         if args.contains("--fullscreen-test") { fullScreenTest(app) }
         if let dir = value("--hud-fullscreen-test") { hudFullScreenTest(app, dir: dir) }
         if let dir = value("--page-test") { pageTest(app, dir: dir) }
+        if args.contains("--click-test") { clickTest(app) }
         if let dir = value("--motion-test") { motionTest(app, dir: dir) }
         if let rounds = value("--stress").flatMap(Int.init) { stressTest(app, rounds: rounds) }
         if args.contains("--mic-test") {
@@ -300,6 +302,91 @@ enum DevHooks {
             frame += 1
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { NSApp.terminate(nil) }
+    }
+
+    /// Presses every button of the island and Settings at its centre and corners, then slides off it so nothing happens.
+    /// Launch with `open -n -g … --args --click-test --tall`, so that reading the buttons uses Ultima's own permission.
+    static func clickTest(_ app: AppDelegate) {
+        let out = value("--click-test") ?? "/tmp/click-test.txt"
+        FileManager.default.createFile(atPath: out, contents: nil)
+        let file = FileHandle(forWritingAtPath: out)
+        func log(_ s: String) { file?.write((s + "\n").data(using: .utf8)!) }
+        var presses = 0
+        PressProbe.seen = { presses += 1 }
+
+        func buttons(in window: NSWindow) async -> [(String, CGRect)] {
+            let pid = getpid(), title = window.title, frame = window.frame, top = NSScreen.screens[0].frame.maxY
+            return await Task.detached { () -> [(String, CGRect)] in
+                func get(_ e: AXUIElement, _ k: String) -> AnyObject? { var v: AnyObject?; AXUIElementCopyAttributeValue(e, k as CFString, &v); return v }
+                func box(_ e: AXUIElement) -> CGRect {
+                    var p = CGPoint.zero, s = CGSize.zero
+                    if let v = get(e, kAXPositionAttribute) { AXValueGetValue(v as! AXValue, .cgPoint, &p) }
+                    if let v = get(e, kAXSizeAttribute) { AXValueGetValue(v as! AXValue, .cgSize, &s) }
+                    return CGRect(origin: p, size: s)
+                }
+                var found: [(String, CGRect)] = []
+                func walk(_ e: AXUIElement, _ depth: Int) {
+                    if (get(e, kAXRoleAttribute) as? String) == kAXButtonRole {
+                        let b = box(e)
+                        let name = [kAXDescriptionAttribute, kAXTitleAttribute, kAXHelpAttribute].compactMap { get(e, $0) as? String }.first { !$0.isEmpty } ?? "?"
+                        found.append((name, CGRect(x: b.minX - frame.minX, y: top - b.maxY - frame.minY, width: b.width, height: b.height)))
+                        return
+                    }
+                    if depth < 40 { for c in get(e, kAXChildrenAttribute) as? [AXUIElement] ?? [] { walk(c, depth + 1) } }
+                }
+                let me = AXUIElementCreateApplication(pid)
+                for w in get(me, kAXWindowsAttribute) as? [AXUIElement] ?? [] where (get(w, kAXTitleAttribute) as? String ?? "") == title && abs(box(w).width - frame.width) < 2 { walk(w, 0) }
+                return found
+            }.value
+        }
+        func mouse(_ type: NSEvent.EventType, _ p: NSPoint, _ w: NSWindow) {
+            if let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber,
+                                          context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1) { NSApp.postEvent(e, atStart: false) }
+        }
+        func check(_ name: String, _ w: NSWindow) async {
+            let all = await buttons(in: w)
+            log("== \(name): \(all.count) buttons")
+            for (title, b) in all where b.width > 4 && b.height > 4 {
+                let spots = [("centre", b.midX, b.midY), ("top left", b.minX + 3, b.maxY - 3), ("top right", b.maxX - 3, b.maxY - 3),
+                             ("bottom left", b.minX + 3, b.minY + 3), ("bottom right", b.maxX - 3, b.minY + 3)]
+                var dead: [String] = []
+                for (spot, x, y) in spots {
+                    let before = presses
+                    mouse(.leftMouseDown, NSPoint(x: x, y: y), w)
+                    try? await Task.sleep(for: .milliseconds(45))
+                    mouse(.leftMouseDragged, NSPoint(x: -900, y: -900), w)
+                    try? await Task.sleep(for: .milliseconds(15))
+                    mouse(.leftMouseUp, NSPoint(x: -900, y: -900), w)
+                    try? await Task.sleep(for: .milliseconds(25))
+                    if presses == before { dead.append(spot) }
+                }
+                log("\(dead.isEmpty ? "ok  " : dead.count == 5 ? "DEAD" : "part") \(title) \(Int(b.width))x\(Int(b.height))\(dead.isEmpty || dead.count == 5 ? "" : " dead: " + dead.joined(separator: ", "))")
+            }
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.5))
+            log("may read buttons: \(AXIsProcessTrusted())")
+            app.island.open()
+            app.island.model.startTimer(seconds: 299, label: "Tea")
+            try? await Task.sleep(for: .seconds(6))   // the timer's own pop-up goes first
+            if let w = NSApp.windows.first(where: { $0.isVisible && String(describing: type(of: $0)).contains("IslandPanel") }) {
+                for page in [IslandModel.Page.home, .controls, .apps] {
+                    app.island.open()
+                    app.island.model.page = page
+                    try? await Task.sleep(for: .seconds(1))
+                    await check("Island \(page)", w)
+                }
+            }
+            app.showSettings()
+            try? await Task.sleep(for: .seconds(1.2))
+            for pane in SettingsView.Pane.allCases {
+                NotificationCenter.default.post(name: SettingsView.goTo, object: pane)
+                try? await Task.sleep(for: .seconds(0.9))
+                if let w = NSApp.windows.first(where: { $0.isVisible && $0.styleMask.contains(.titled) }) { await check("Settings \(pane.title)", w) }
+            }
+            log("done")
+            NSApp.terminate(nil)
+        }
     }
 
     /// Films the island as the screen shows it, logs every stutter, and checks the command bar can be typed in after a change of look.

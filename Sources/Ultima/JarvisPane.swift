@@ -318,7 +318,7 @@ struct JarvisPane: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(OldPlain())
         .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 

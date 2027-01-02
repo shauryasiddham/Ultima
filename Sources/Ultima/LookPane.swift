@@ -46,7 +46,7 @@ struct LookPane: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(OldPlain())
         .accessibilityLabel(look.title)
         .accessibilityAddTraits(chosen ? .isSelected : [])
     }
@@ -65,7 +65,7 @@ struct ThemeColors: View {
                         .frame(width: 22, height: 22)
                         .overlay(Dot().strokeBorder(Color.primary.opacity(appearance.isSelected(preset) ? 0.9 : 0), lineWidth: 2).padding(-3))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(OldPlain())
                 .help(preset.name)
                 .accessibilityLabel(preset.name)
             }
@@ -191,7 +191,7 @@ struct PersonaPicker: View {
                     .overlay(Box(Radius.medium).strokeBorder(chosen ? Palette.accent : .clear, lineWidth: 2))
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(OldPlain())
                 .accessibilityAddTraits(chosen ? .isSelected : [])
             }
         }
