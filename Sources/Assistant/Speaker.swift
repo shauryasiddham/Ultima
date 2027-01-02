@@ -62,7 +62,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
         turn += 1
         let mine = turn
         var player: AVAudioPlayerNode?
-        VoiceProcess.shared.say(Self.clean(text), speaker: choice.speaker, speed: Self.speed(rate), piece: { [weak self] sound in
+        VoiceProcess.shared.say(SpokenText.plain(text), speaker: choice.speaker, speed: Self.speed(rate), piece: { [weak self] sound in
             self?.queue.async {
                 guard let self, self.turn == mine else { return }
                 if let player { _ = ObjCSafety.catching { player.scheduleBuffer(sound, completionHandler: nil) }; return }
@@ -190,7 +190,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
             var pieces: [AVAudioPCMBuffer] = []
             let asked = Date()
             var first = 0.0
-            VoiceProcess.shared.say(Self.clean(text), speaker: natural.speaker, speed: Self.speed(rate),
+            VoiceProcess.shared.say(SpokenText.plain(text), speaker: natural.speaker, speed: Self.speed(rate),
                                     piece: { if pieces.isEmpty { first = Date().timeIntervalSince(asked) }; pieces.append($0) },
                                     end: { _ in write(Self.join(pieces), MachineVoice.natural(), natural.id + String(format: ", first sound after %.2f s", first)) })
             return

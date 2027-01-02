@@ -75,6 +75,11 @@ only ever ask them to copy-paste a command or click something specific.
       (`jarvisLogo` = reactor|bars|hexagon). Verified on the Mac: Calculator and Safari tasks through Claude, folder create + rename,
       delete question (no answer = no; file kept), text question shown. NOT verified: really sending a text, writing an email,
       Esc / talk key stopping a task, the Sign In button, window pictures (Screen Recording), speech.
+- [x] 3.1.0 (published) Natural voice: Kokoro (Apache 2.0), on the Mac. NaturalVoice.swift downloads it (Settings › Jarvis › Voice, or `--get-voice`; 360 MB, pinned by SHA-256) into
+      Application Support/Ultima/Voice; `UltimaVoice` (Sources/UltimaVoice/main.c, in Contents/Helpers) loads the engine, ~790 MB while awake, closed 45 s after the last word, started early
+      by `Speaker.getReady()`. First sound 0.4-0.8 s after the answer. Automatic for Ultron = Michael; `natural.*` voice ids. The engine must stay at sherpa-onnx 1.13.8: 2.x silently leaves out
+      words that aren't in its list. It contains espeak-ng (GPL): keep it a separate download and process, never in the repo or the app. Checked by transcribing the recordings;
+      NOT verified: what the user thinks of the sound.
 - [x] 3.0.2 (published) Bugs from 3.0 ("buggy ever since Ultron"), found with the new `--motion-test DIR|none` (films the real island, logs stutters, types into the command
       bar). (1) IslandBackground picked a different view open and closed, so SwiftUI cross-faded instead of growing the shape: every layer must always be there and only fade.
       (2) `Group {…}.frame().clipShape()` applies to each child, so leaving pages hung below the island: use a ZStack. (3) Fancy slowed down snappy motion (`Motion.islandMayLinger`).
@@ -83,8 +88,7 @@ only ever ask them to copy-paste a command or click something specific.
       Core Animation, masked). (7) Waveform's repeatForever never stopped, even paused (~9% CPU, in every version so far): Core Animation too. Fancy is now 0.05% closed, 1.8% open.
       Rule: anything that moves forever is a CALayer animation, not TimelineView/repeatForever; measure with `ps -o time=` over 20 s, and with music paused AND playing.
 - [x] 3.0.1 (published) Ultron's voice: user found 3.0.0 "way too deep and way too robotic", wants natural and understated. Now Reed (or a downloaded en-US man's voice), −70/−120 cents,
-      faint metal. They asked to use Marvel Rivals' Ultron recordings: declined (a real actor's voice; never clone or ship it). Candidate for a natural voice: Kokoro (Apache 2.0, local)
-      through sherpa-onnx v2.0.4; auto mode blocked running the downloaded engine, so it needs the user's yes first. Downloads wait in /tmp/ultvoice on the Mac.
+      faint metal (now only the fallback; see 3.1.0). They asked to use Marvel Rivals' Ultron recordings: declined (a real actor's voice; never clone or ship it).
 - [x] 3.0.0 (published) Ultron and looks. Settings › Look: Original, Fancy, Pixelated, Terminal, Minimal (`Look.current`, key `look`) plus a colour theme
       (first preset "Ultron Red"); applies to island, command bar, pop-ups, cards and Settings. `Persona` jarvis|ultron (`assistantPersona`, Ultron by default, switched on once
       via `ultronIntroduced`; each one's colours, logo and voice are kept under `personaStyle.<id>` by `PersonaSwitch`) and `UltronManner` cold|villain. Verified on the Mac: 99 tests,
@@ -135,7 +139,7 @@ The cloud session is Linux and cannot build macOS apps. Builds run on the user's
 - Dev launch flags (Sources/Ultima/DevHooks.swift): `--show-command-bar --query "x" --move N --show-settings
   --show-onboarding --onboarding-step N --settings-pane "Command Bar" --island-demo --expand-island --ask "q" --wait N
   --fan-test --screen-test FILE|read --autoquit-test BUNDLE_ID --island-page home|controls|apps|camera --hud volume|brightness|keyboard|mic
-  --device-demo --cleaning-demo --fullscreen-test --hud-fullscreen-test DIR|none --assistant "request" --spoken --dictation-test DIR --type-test TEXT --assistant-demo typing|listening|thinking|answer|confirm --enter --page-test DIR --mic-test --voice-test FILE.caf --motion-test DIR|none --snapshot DIR --real`.
+  --device-demo --cleaning-demo --fullscreen-test --hud-fullscreen-test DIR|none --assistant "request" --spoken --dictation-test DIR --type-test TEXT --assistant-demo typing|listening|thinking|answer|confirm --enter --page-test DIR --mic-test --voice-test FILE.caf --motion-test DIR|none --get-voice --snapshot DIR --real`.
   `--real` saves windows as the screen shows them; lay them over grey with ffmpeg before judging glows (see-through pixels look solid otherwise). Try a look without saving it: `-look pixel`.
   `--assistant` really runs the request (use harmless ones). `--cleaning-demo` only draws the banner; it never blocks the keyboard. Any dev flag skips onboarding and the Downloads watcher (no prompts). Snapshots render Ultima's own windows to PNG (no Screen Recording needed;
   vibrancy doesn't render in them). The remote session cannot run `screencapture`.
