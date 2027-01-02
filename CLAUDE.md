@@ -75,6 +75,10 @@ only ever ask them to copy-paste a command or click something specific.
       (`jarvisLogo` = reactor|bars|hexagon). Verified on the Mac: Calculator and Safari tasks through Claude, folder create + rename,
       delete question (no answer = no; file kept), text question shown. NOT verified: really sending a text, writing an email,
       Esc / talk key stopping a task, the Sign In button, window pictures (Screen Recording), speech.
+- [x] 3.0.2 (published) Bugs from 3.0 ("buggy ever since Ultron"), found with the new `--motion-test DIR|none` (films the real island, logs stutters, types into the command
+      bar). (1) IslandBackground picked a different view open and closed, so SwiftUI cross-faded instead of growing the shape: every layer must always be there and only fade.
+      (2) `Group {…}.frame().clipShape()` applies to each child, so leaving pages hung below the island: use a ZStack. (3) Fancy slowed down snappy motion (`Motion.islandMayLinger`).
+      (4) Speaker held up the main thread ~180 ms per answer: it runs on its own queue now and keeps the best voice. (5) The command bar lost the cursor after a look change.
 - [x] 3.0.1 (published) Ultron's voice: user found 3.0.0 "way too deep and way too robotic", wants natural and understated. Now Reed (or a downloaded en-US man's voice), −70/−120 cents,
       faint metal. They asked to use Marvel Rivals' Ultron recordings: declined (a real actor's voice; never clone or ship it). Candidate for a natural voice: Kokoro (Apache 2.0, local)
       through sherpa-onnx v2.0.4; auto mode blocked running the downloaded engine, so it needs the user's yes first. Downloads wait in /tmp/ultvoice on the Mac.
@@ -128,7 +132,7 @@ The cloud session is Linux and cannot build macOS apps. Builds run on the user's
 - Dev launch flags (Sources/Ultima/DevHooks.swift): `--show-command-bar --query "x" --move N --show-settings
   --show-onboarding --onboarding-step N --settings-pane "Command Bar" --island-demo --expand-island --ask "q" --wait N
   --fan-test --screen-test FILE|read --autoquit-test BUNDLE_ID --island-page home|controls|apps|camera --hud volume|brightness|keyboard|mic
-  --device-demo --cleaning-demo --fullscreen-test --hud-fullscreen-test DIR|none --assistant "request" --spoken --dictation-test DIR --type-test TEXT --assistant-demo typing|listening|thinking|answer|confirm --enter --page-test DIR --mic-test --voice-test FILE.caf --snapshot DIR --real`.
+  --device-demo --cleaning-demo --fullscreen-test --hud-fullscreen-test DIR|none --assistant "request" --spoken --dictation-test DIR --type-test TEXT --assistant-demo typing|listening|thinking|answer|confirm --enter --page-test DIR --mic-test --voice-test FILE.caf --motion-test DIR|none --snapshot DIR --real`.
   `--real` saves windows as the screen shows them; lay them over grey with ffmpeg before judging glows (see-through pixels look solid otherwise). Try a look without saving it: `-look pixel`.
   `--assistant` really runs the request (use harmless ones). `--cleaning-demo` only draws the banner; it never blocks the keyboard. Any dev flag skips onboarding and the Downloads watcher (no prompts). Snapshots render Ultima's own windows to PNG (no Screen Recording needed;
   vibrancy doesn't render in them). The remote session cannot run `screencapture`.

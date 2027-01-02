@@ -171,7 +171,9 @@ struct IslandView: View {
             ZStack(alignment: .top) {
                 IslandBackground(appearance: appearance, bottomRadius: radius, shoulder: shoulder,
                                  emphasis: open || toast ? 1 : 0, notchHeight: geometry.height)
-                Group {
+                // A stack, not a Group: a Group hands the frame and the clipping to each page separately, so a page on its
+                // way out kept its old size and hung below the shrinking island.
+                ZStack(alignment: .top) {
                     if open {
                         expandedContent
                             .padding(.horizontal, Layout.openShoulder + 12)
@@ -224,7 +226,7 @@ struct IslandView: View {
                 IslandTabBar(model: model, appearance: appearance)
                     .padding(.top, Layout.tabGap)
                     .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: -12)).combined(with: .scale(scale: 0.8, anchor: .top)),
-                                            removal: .opacity.combined(with: .scale(scale: 0.9, anchor: .top))))
+                                            removal: .opacity.combined(with: .scale(scale: 0.9, anchor: .top)).animation(Motion.adaptive(.easeIn(duration: 0.1)))))
             }
             Spacer(minLength: 0)
         }
